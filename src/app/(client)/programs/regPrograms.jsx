@@ -17,6 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { supabase } from "../../../../libs/supabase";
 import Timetable from "../../../components/counselor/programs/Timetable";
 import { totalDays } from "../../../components/counselor/programs/schedule";
+import useProgramSync from "../../../hooks/useProgramSync";
 import { styles } from "../../../styles/(client)/programs/regPrograms";
 import { useAuth } from "../../_layout";
 
@@ -44,9 +45,9 @@ export default function RejPrograms() {
     }
   }, [programId]);
 
-  const fetchProgramDetails = async () => {
+  const fetchProgramDetails = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
 
       // 1. Fetch Program Details
       const { data: progData, error: progError } = await supabase
@@ -87,6 +88,8 @@ export default function RejPrograms() {
       setLoading(false);
     }
   };
+
+  useProgramSync(user?.id, () => programId && fetchProgramDetails(true));
 
   const handleFreeRegistration = async () => {
     try {

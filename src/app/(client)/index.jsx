@@ -33,6 +33,7 @@ import AuroraBlobs from "../../components/landing/AuroraBlobs";
 import RotatingText from "../../components/landing/Rotatingtext";
 import NotificationBell from "../../components/NotificationBell";
 import { useIncomingCall } from "../../context/IncomingCallContext";
+import useProgramSync from "../../hooks/useProgramSync";
 import { styles } from "../../styles/(client)/Dashboard";
 import { useAuth } from "../_layout";
 
@@ -74,6 +75,8 @@ export default function ClientDashboard() {
       checkAppointmentReminders();
     }, []),
   );
+
+  useProgramSync(user?.id, fetchDashboardData);
 
   useEffect(() => {
     if (!user?.id) return;

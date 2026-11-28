@@ -98,6 +98,15 @@ export default function CounselorProgramCard({
                 {program.category}
               </Text>
             </View>
+            {invigilating && (
+              <View
+                style={[cp.badge, { backgroundColor: "#F3E8FF", marginTop: 4 }]}
+              >
+                <Text style={[cp.badgeText, { color: "#6B21A8" }]}>
+                  Invigilating
+                </Text>
+              </View>
+            )}
             <Text style={cp.cardTitle} numberOfLines={2}>
               {program.title}
             </Text>
@@ -208,54 +217,41 @@ export default function CounselorProgramCard({
         )}
 
         <View style={cp.foot}>
-          <PressableScale
-            haptic
-            containerStyle={{ flex: 1 }}
-            style={cp.viewBtn}
-            onPress={onViewParticipants}
-          >
-            <Ionicons name="people-outline" size={16} color="#FFFFFF" />
-            <Text style={cp.viewText} numberOfLines={1}>
-              {past
-                ? `Participants (${attended}/${program.participants.length})`
-                : `Participants (${program.participants.length})`}
-            </Text>
-          </PressableScale>
-
-          {!past && inApp && (
-            <PressableScale
-              haptic
-              style={[
-                cp.iconBtn,
-                { backgroundColor: "#DCFCE7", paddingHorizontal: 12 },
-              ]}
-              onPress={onGoLive}
-              accessibilityLabel="Start or rejoin in-app session"
-            >
-              <Ionicons
-                name={
-                  program.locationType === "in_app_video" ? "videocam" : "call"
-                }
-                size={18}
-                color="#15803D"
-              />
-              <Text
-                style={{ color: "#15803D", fontWeight: "800", fontSize: 12 }}
+          {invigilating ? (
+            !past &&
+            inApp && (
+              <PressableScale
+                haptic
+                disabled={program.callStatus !== "live"}
+                containerStyle={{ flex: 1 }}
+                style={[
+                  cp.viewBtn,
+                  {
+                    backgroundColor:
+                      program.callStatus === "live" ? "#15803D" : "#94A3B8",
+                  },
+                ]}
+                onPress={onJoin}
               >
-                {program.locationType === "in_app_video"
-                  ? "Go live"
-                  : "Start call"}
-              </Text>
-            </PressableScale>
+                <Ionicons name="enter-outline" size={16} color="#FFFFFF" />
+                <Text style={cp.viewText}>
+                  {program.callStatus === "live"
+                    ? "Join as invigilator"
+                    : "Waiting for host"}
+                </Text>
+              </PressableScale>
+            )
+          ) : (
+            <>
+              <PressableScale haptic style={cp.iconBtn} onPress={onEdit}>
+                <Ionicons name="pencil-outline" size={18} color="#0284C7" />
+              </PressableScale>
+
+              <PressableScale haptic style={cp.iconBtn} onPress={onDelete}>
+                <Ionicons name="trash-outline" size={18} color="#EF4444" />
+              </PressableScale>
+            </>
           )}
-
-          <PressableScale haptic style={cp.iconBtn} onPress={onEdit}>
-            <Ionicons name="pencil-outline" size={18} color="#0284C7" />
-          </PressableScale>
-
-          <PressableScale haptic style={cp.iconBtn} onPress={onDelete}>
-            <Ionicons name="trash-outline" size={18} color="#EF4444" />
-          </PressableScale>
         </View>
       </View>
 

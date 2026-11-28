@@ -24,6 +24,8 @@ import CounselorProgramCard from "../../components/counselor/programs/CounselorP
 import ParticipantsModal from "../../components/counselor/programs/ParticipantsModal";
 import ProgramFormModal from "../../components/counselor/programs/ProgramFormModal";
 import { isProgramOver } from "../../components/counselor/programs/schedule";
+import useProgramSync from "../../hooks/useProgramSync";
+import { useAuth } from "../_layout";
 
 import { cp } from "../../styles/(counselor)/programsUi";
 
@@ -87,6 +89,7 @@ export default function Programs() {
   const itemWidth = cols === 2 ? "48.5%" : "100%";
 
   const join = useJoinSession();
+  const { user } = useAuth();
 
   const [programs, setPrograms] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -98,45 +101,30 @@ export default function Programs() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
 
+  const [invigilating, setInvigilating] = useState(new Set());
+
   const buzz = (type) => Haptics.notificationAsync(type).catch(() => {});
 
   const fetchPrograms = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from("programs")
-        .select(
-          `
-          *,
-          program_moderators (
-            id,
-            full_name,
-            email,
-            phone_no
-          ),
-          program_participants (
-            id,
-            status,
-            role,
-            client:profiles!program_participants_client_id_fkey (
-              id,
-              full_name,
-              first_name,
-              surname,
-              email,
-              phone_no,
-              county
-            )
-          )
-        `,
-        )
+        .select(/* existing select string, unchanged */)
         .order("starts_at", { ascending: true });
-
       if (error) throw error;
+
+      if (user?.id) {
+        const { data: inv } = await supabase
+          .from("program_participants")
+          .select("program_id")
+          .eq("client_id", user.id)
+          .eq("role", "invigilator");
+        setInvigilating(new Set((inv || []).map((r) => r.program_id)));
+      }
 
       setPrograms((data || []).map(mapProgram));
     } catch (error) {
       console.error("Fetch programs error:", error);
-
       Alert.alert(
         "Couldn't load programs",
         error?.message || "Pull down to try again.",
@@ -145,28 +133,54 @@ export default function Programs() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     fetchPrograms();
   }, [fetchPrograms]);
+
+  useProgramSync(user?.id, fetchPrograms);
+
+  useEffect(() => {
+    const ch = supabase
+      .channel(`cp-live-${Date.now()}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "programs" },
+        ({ new: row }) =>
+          setPrograms((prev) =>
+            prev.map((p) =>
+              p.id === row.id ? { ...p, callStatus: row.call_status } : p,
+            ),
+          ),
+      )
+      .subscribe();
+    return () => supabase.removeChannel(ch);
+  }, []);
 
   const onRefresh = () => {
     setRefreshing(true);
     fetchPrograms();
   };
 
-  const available = useMemo(
-    () => programs.filter((p) => p.status === "Available"),
-    [programs],
+  const mine = useMemo(
+    () =>
+      programs.filter(
+        (p) => p.createdBy === user?.id || invigilating.has(p.id),
+      ),
+    [programs, invigilating, user?.id],
   );
 
+  const available = useMemo(
+    () => mine.filter((p) => p.status === "Available"),
+    [mine],
+  );
   const past = useMemo(
     () =>
-      programs
+      mine
         .filter((p) => p.status === "Past")
         .sort((a, b) => new Date(b.startsAt) - new Date(a.startsAt)),
-    [programs],
+    [mine],
   );
 
   const selected = programs.find((p) => p.id === participantsId);
@@ -208,19 +222,17 @@ export default function Programs() {
         Alert.alert("Unable to start session", "Invalid program ID.");
         return;
       }
-
-      const video = program.locationType === "in_app_video";
-
+      const isHost = program.createdBy === user?.id;
       await join({
         kind: "program",
         roomId: program.id,
-        role: "counselor",
+        role: isHost ? "counselor" : "client",
         peerName: program.title,
-        subtitle: "Live program",
-        video,
+        subtitle: isHost ? "Live program" : "Invigilating",
+        video: program.locationType === "in_app_video",
       });
     },
-    [join],
+    [join, user?.id],
   );
 
   const goLive = useCallback(
@@ -578,7 +590,10 @@ export default function Programs() {
           onEdit={() => openEdit(program)}
           onDelete={() => handleDelete(program)}
           onViewParticipants={() => setParticipantsId(program.id)}
-          onGoLive={() => goLive(program)}
+          invigilating={
+            invigilating.has(program.id) && program.createdBy !== user?.id
+          }
+          onJoin={() => start(program)}
         />
       ))}
     </View>

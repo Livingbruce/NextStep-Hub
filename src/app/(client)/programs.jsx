@@ -32,6 +32,8 @@ import ProgramsSkeleton from "../../components/client/programs/ProgramSkeleton";
 
 import { isProgramOver } from "../../components/counselor/programs/schedule";
 
+import useProgramSync from "../../hooks/useProgramSync";
+
 import { useCall } from "../../context/CallContext";
 import { pg } from "../../styles/(client)/programsUi";
 import { useAuth } from "../_layout";
@@ -79,6 +81,8 @@ export default function ProgramsScreen() {
       }
     }, [user?.id]),
   );
+
+  useProgramSync(user?.id, fetchMyPrograms);
 
   // Fetch the client's enrolled programs.
   const fetchMyPrograms = async () => {
