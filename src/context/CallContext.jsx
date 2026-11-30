@@ -7,9 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-
 import { Alert, PermissionsAndroid, Platform } from "react-native";
-
 import {
   ChannelProfileType,
   ClientRoleType,
@@ -17,7 +15,6 @@ import {
   RemoteVideoState,
   createAgoraRtcEngine,
 } from "react-native-agora";
-
 import { supabase } from "../../libs/supabase";
 
 const CallContext = createContext(null);
@@ -304,7 +301,9 @@ export function CallProvider({ userId, children }) {
             }
           },
 
-          onRemoteVideoStateChanged: (_c, uid, state) => {
+          onRemoteVideoStateChanged: (_c, uid, state, reason) => {
+            console.log("[Call] remote video", uid, state, reason);
+
             const isDecoding =
               state === RemoteVideoState.RemoteVideoStateDecoding;
 
@@ -316,6 +315,10 @@ export function CallProvider({ userId, children }) {
             if (uid === remoteUidRef.current) {
               setRemoteVideoOn(isDecoding);
             }
+          },
+
+          onLocalVideoStateChanged: (_src, state, reason) => {
+            console.log("[Call] local video", state, reason);
           },
 
           onRemoteAudioStateChanged: (_c, uid, state) => {
@@ -634,7 +637,6 @@ export function CallProvider({ userId, children }) {
     return () => clearTimeout(timeout);
   }, [session?.roomId, session?.role, session?.kind, clientResponse, status]);
 
-  // Promote or demote a program attendee while the call is active.
   const applyRole = useCallback(async (can) => {
     const engine = engineRef.current;
     const s = sessionRef.current;
@@ -647,8 +649,6 @@ export function CallProvider({ userId, children }) {
       if (can) {
         await ensurePermissions(s.video);
 
-        // The server must return a publisher token when this
-        // participant is authorized to speak.
         const fresh = await fetchToken(
           { kind: s.kind, id: s.roomId },
           { ring: false },

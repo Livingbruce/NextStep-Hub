@@ -1,12 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { RtcTextureView } from "react-native-agora";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCall } from "../../context/CallContext";
 
 const GAP = 8;
-const HOST_UID = 1;
+const MAX_TILES = 12;
 const COLORS = [
   "#2563EB",
   "#16A34A",
@@ -44,28 +44,26 @@ export default function ProgramStage() {
     status,
   } = useCall();
   const [box, setBox] = useState({ w: 0, h: 0 });
-
   const iAmHost = session?.role === "counselor";
 
-  const tiles = useMemo(() => {
-    const ids = new Set(uids);
-    if (!iAmHost) ids.add(HOST_UID);
+  const all = useMemo(() => {
+    const list = [...new Set(uids)]
+      .filter((uid) => uid !== localUid && uid !== 0)
+      .map((uid) => ({
+        key: `r${uid}`,
+        uid,
+        local: false,
+        name: roster[uid] || "Participant",
+        role: roles[uid] || "speaker",
+        video: !!remoteVideo[uid],
+        audio: !!remoteAudio[uid],
+        speaking: !!speaking[uid],
+      }));
 
-    const list = [...ids].map((uid) => ({
-      key: `r${uid}`,
-      uid,
-      local: false,
-      name: roster[uid] || "Participant",
-      role: roles[uid] || "speaker",
-      video: !!remoteVideo[uid],
-      audio: !!remoteAudio[uid],
-      speaking: !!speaking[uid],
-    }));
-
-    if (canPublish && localUid != null) {
+    if (canPublish) {
       list.push({
         key: "me",
-        uid: localUid,
+        uid: localUid ?? 0,
         local: true,
         name: "You",
         role: iAmHost
@@ -73,9 +71,9 @@ export default function ProgramStage() {
           : session?.selfRole === "panelist"
             ? "panelist"
             : "speaker",
-        video: cameraOn,
+        video: !!session?.video && cameraOn,
         audio: !muted,
-        speaking: !!speaking[localUid],
+        speaking: localUid != null && !!speaking[localUid],
       });
     }
     return list.sort((a, b) => (RANK[a.role] ?? 2) - (RANK[b.role] ?? 2));
@@ -92,84 +90,95 @@ export default function ProgramStage() {
     muted,
     iAmHost,
     session?.selfRole,
+    session?.video,
   ]);
 
+  const tiles = all.slice(0, MAX_TILES);
+  const extra = all.length - tiles.length;
+
   const topPad = insets.top + 76;
-  const bottomPad = 150;
-  const w = box.w;
-  const h = Math.max(0, box.h - topPad - bottomPad);
+  const bottomPad = 210;
+  const w = box.w - 16;
+  const h = Math.max(160, box.h - topPad - bottomPad);
 
   const n = Math.max(1, tiles.length);
-  const wide = w >= 600;
+  const wide = box.w >= 600;
   const cols =
     n <= 1 ? 1 : wide ? (n <= 4 ? 2 : n <= 9 ? 3 : 4) : n <= 2 ? 1 : 2;
   const rows = Math.ceil(n / cols);
-  const tileW = w ? (w - 16 - GAP * (cols - 1)) / cols : 0;
-  const tileH = Math.max(wide ? 150 : 120, (h - GAP * (rows - 1)) / rows);
+  const tileW = w > 0 ? (w - GAP * (cols - 1)) / cols : 0;
+  const tileH = w > 0 ? Math.max(140, (h - GAP * (rows - 1)) / rows) : 0;
 
   return (
     <View
-      style={StyleSheet.absoluteFill}
+      style={[
+        StyleSheet.absoluteFill,
+        { paddingTop: topPad, paddingHorizontal: 8 },
+      ]}
       onLayout={(e) => setBox(e.nativeEvent.layout)}
     >
-      <ScrollView
-        contentContainerStyle={{
-          paddingTop: topPad,
-          paddingBottom: bottomPad,
-          paddingHorizontal: 8,
+      <View
+        style={{
           flexDirection: "row",
           flexWrap: "wrap",
           gap: GAP,
-          alignContent: "flex-start",
         }}
-        showsVerticalScrollIndicator={false}
       >
-        {tileW > 0 &&
-          tiles.map((t) => (
-            <View
-              key={t.key}
-              style={[
-                s.tile,
-                { width: tileW, height: tileH },
-                t.speaking && s.speaking,
-              ]}
-            >
-              {t.video ? (
-                <RtcTextureView
-                  style={StyleSheet.absoluteFill}
-                  canvas={{ uid: t.local ? 0 : t.uid }}
-                />
-              ) : (
-                <View style={s.center}>
-                  <View
-                    style={[
-                      s.avatar,
-                      { backgroundColor: COLORS[t.uid % COLORS.length] },
-                    ]}
-                  >
-                    <Text style={s.avatarText}>{initialsOf(t.name)}</Text>
-                  </View>
-                </View>
-              )}
-
-              {!t.audio && (
-                <View style={s.micOff}>
-                  <Ionicons name="mic-off" size={13} color="#FFFFFF" />
-                </View>
-              )}
-
-              <View style={s.nameTag}>
-                <Text style={s.nameText} numberOfLines={1}>
-                  {t.name}
-                  {t.role !== "speaker" || t.local ? ` · ${LABEL[t.role]}` : ""}
-                </Text>
+        {tiles.map((t) => (
+          <View
+            key={t.key}
+            style={[
+              s.tile,
+              {
+                width: tileW > 0 ? tileW : "100%",
+                height: tileH > 0 ? tileH : 180,
+              },
+              t.speaking && s.speaking,
+            ]}
+          >
+            <View style={s.center}>
+              <View
+                style={[
+                  s.avatar,
+                  { backgroundColor: COLORS[t.uid % COLORS.length] },
+                ]}
+              >
+                <Text style={s.avatarText}>{initialsOf(t.name)}</Text>
               </View>
             </View>
-          ))}
-      </ScrollView>
+
+            {t.video && (
+              <RtcTextureView
+                key={`${t.key}-v`}
+                style={StyleSheet.absoluteFill}
+                canvas={{ uid: t.local ? 0 : t.uid }}
+              />
+            )}
+
+            {!t.audio && (
+              <View style={s.micOff}>
+                <Ionicons name="mic-off" size={13} color="#FFFFFF" />
+              </View>
+            )}
+
+            <View style={s.nameTag}>
+              <Text style={s.nameText} numberOfLines={1}>
+                {t.name}
+                {t.role !== "speaker" || t.local ? ` · ${LABEL[t.role]}` : ""}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {extra > 0 && (
+        <View style={[s.hint, { bottom: 210 }]} pointerEvents="none">
+          <Text style={s.hintText}>+{extra} more participants</Text>
+        </View>
+      )}
 
       {!canPublish && status !== "idle" && (
-        <View style={[s.hint, { bottom: 128 }]} pointerEvents="none">
+        <View style={[s.hint, { bottom: 180 }]} pointerEvents="none">
           <Text style={s.hintText}>
             You're viewing. The host can invite you to speak.
           </Text>
@@ -185,10 +194,14 @@ const s = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: "#1E293B",
     borderWidth: 2,
-    borderColor: "transparent",
+    borderColor: "#475569",
   },
   speaking: { borderColor: "#3B82F6" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  center: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   avatar: {
     width: 64,
     height: 64,
@@ -207,12 +220,14 @@ const s = StyleSheet.create({
     backgroundColor: "rgba(15,23,42,0.75)",
     alignItems: "center",
     justifyContent: "center",
+    zIndex: 5,
   },
   nameTag: {
     position: "absolute",
     left: 8,
     bottom: 8,
     maxWidth: "85%",
+    zIndex: 5,
     backgroundColor: "rgba(0,0,0,0.55)",
     paddingHorizontal: 8,
     paddingVertical: 3,

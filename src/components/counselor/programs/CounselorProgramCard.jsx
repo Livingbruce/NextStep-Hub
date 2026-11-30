@@ -43,10 +43,12 @@ export default function CounselorProgramCard({
   program,
   index = 0,
   past = false,
+  invigilating = false,
   onEdit,
   onDelete,
   onViewParticipants,
   onGoLive,
+  onJoin,
   style,
 }) {
   const [modalVisible, setModalVisible] = useState(false);
@@ -243,6 +245,29 @@ export default function CounselorProgramCard({
             )
           ) : (
             <>
+              <PressableScale
+                haptic
+                containerStyle={{ flex: 1 }}
+                style={cp.viewBtn}
+                onPress={onViewParticipants}
+              >
+                <Ionicons name="people-outline" size={16} color="#FFFFFF" />
+                <Text style={cp.viewText}>
+                  Participants ({program.participants.length})
+                </Text>
+              </PressableScale>
+
+              {!past && inApp && (
+                <PressableScale
+                  haptic
+                  style={[cp.viewBtn, { backgroundColor: "#15803D" }]}
+                  onPress={onGoLive}
+                >
+                  <Ionicons name="videocam-outline" size={16} color="#FFFFFF" />
+                  <Text style={cp.viewText}>Go live</Text>
+                </PressableScale>
+              )}
+
               <PressableScale haptic style={cp.iconBtn} onPress={onEdit}>
                 <Ionicons name="pencil-outline" size={18} color="#0284C7" />
               </PressableScale>

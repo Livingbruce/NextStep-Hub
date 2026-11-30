@@ -38,6 +38,7 @@ const mapProgram = (row) => ({
   category: row.category,
   description: row.description || "",
   startsAt: row.starts_at,
+  callStatus: row.call_status,
 
   // Supported delivery types:
   // physical | online | in_app
@@ -109,7 +110,31 @@ export default function Programs() {
     try {
       const { data, error } = await supabase
         .from("programs")
-        .select(/* existing select string, unchanged */)
+        .select(
+          `
+          *,
+          program_moderators (
+            id,
+            full_name,
+            email,
+            phone_no
+          ),
+          program_participants (
+            id,
+            status,
+            role,
+            client:profiles!program_participants_client_id_fkey (
+              id,
+              full_name,
+              first_name,
+              surname,
+              email,
+              phone_no,
+              county
+            )
+          )
+        `,
+        )
         .order("starts_at", { ascending: true });
       if (error) throw error;
 
@@ -590,6 +615,7 @@ export default function Programs() {
           onEdit={() => openEdit(program)}
           onDelete={() => handleDelete(program)}
           onViewParticipants={() => setParticipantsId(program.id)}
+          onGoLive={() => goLive(program)}
           invigilating={
             invigilating.has(program.id) && program.createdBy !== user?.id
           }
