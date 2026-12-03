@@ -1,5 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -33,7 +35,7 @@ export default function RejPrograms() {
   const [isRegistered, setIsRegistered] = useState(false);
   const [registeredReference, setRegisteredReference] = useState(null);
 
-  // M-Pesa Modal State
+  // Fallback manual M-Pesa modal state (kept if needed)
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
   const [mpesaRef, setMpesaRef] = useState("");
 
@@ -43,13 +45,12 @@ export default function RejPrograms() {
     if (programId) {
       fetchProgramDetails();
     }
-  }, [programId]);
+  }, [programId, user?.id]);
 
   const fetchProgramDetails = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
 
-      // 1. Fetch Program Details
       const { data: progData, error: progError } = await supabase
         .from("programs")
         .select("*")
@@ -59,7 +60,6 @@ export default function RejPrograms() {
       if (progError) throw progError;
       setProgram(progData);
 
-      // 2. Fetch Program Moderators
       const { data: modData } = await supabase
         .from("program_moderators")
         .select("*")
@@ -67,7 +67,6 @@ export default function RejPrograms() {
 
       setModerators(modData || []);
 
-      // 3. Check if Client is already registered & fetch saved reference
       if (user?.id) {
         const { data: partData } = await supabase
           .from("program_participants")
@@ -114,12 +113,155 @@ export default function RejPrograms() {
 
       setIsRegistered(true);
       Alert.alert(
-        "Success 🎉",
+        "Success",
         "You have successfully registered! Access to the meeting location/link is now unlocked below.",
       );
     } catch (err) {
       console.error("Registration failed:", err);
       Alert.alert("Registration Failed", err.message || "An error occurred.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePaystackProgramCheckout = async () => {
+    if (submitting || !program?.id) return;
+
+    try {
+      setSubmitting(true);
+
+      let {
+        data: { user: activeUser },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError || !activeUser) {
+        const refreshed = await supabase.auth.refreshSession();
+        activeUser = refreshed.data?.user ?? null;
+        userError = refreshed.error ?? null;
+      }
+
+      if (userError || !activeUser) {
+        Alert.alert(
+          "Sign in required",
+          userError?.message || "Your session expired. Please sign in again.",
+        );
+        return;
+      }
+
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !session?.access_token) {
+        Alert.alert(
+          "Session missing",
+          "Could not verify your login token. Please sign out and sign in again.",
+        );
+        return;
+      }
+
+      const { data: checkout, error: checkoutError } =
+        await supabase.functions.invoke("smooth-service", {
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: {
+            kind: "program",
+            id: program.id,
+          },
+        });
+
+      if (checkoutError || !checkout?.authorization_url) {
+        let readableError =
+          checkout?.error ||
+          checkoutError?.message ||
+          "Could not initialize Paystack payment.";
+
+        if (checkoutError?.context) {
+          try {
+            const rawText = await checkoutError.context.text();
+            if (rawText) {
+              try {
+                const parsed = JSON.parse(rawText);
+                readableError = parsed?.error || parsed?.message || rawText;
+              } catch {
+                readableError = rawText;
+              }
+            }
+          } catch (readErr) {
+            console.error("[Program Checkout] Error reading context:", readErr);
+          }
+        }
+
+        throw new Error(readableError);
+      }
+
+      const redirectUrl = "nextstephub://payment-return";
+      await WebBrowser.openAuthSessionAsync(
+        checkout.authorization_url,
+        redirectUrl,
+      );
+
+      let confirmedParticipant = null;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const { data: row, error: pollErr } = await supabase
+          .from("program_participants")
+          .select("id, status, mpesa_reference")
+          .eq("program_id", program.id)
+          .eq("client_id", activeUser.id)
+          .maybeSingle();
+
+        if (pollErr) {
+          console.error("[Program Poll] Error checking registration:", pollErr);
+        }
+
+        if (row && row.status === "registered") {
+          confirmedParticipant = row;
+          break;
+        }
+
+        if (attempt < 7) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+
+      if (!confirmedParticipant) {
+        Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Warning,
+        ).catch(() => {});
+        Alert.alert(
+          "Payment not confirmed yet",
+          "If you completed M-Pesa payment, pull to refresh in a moment while we confirm your registration.",
+        );
+        return;
+      }
+
+      setIsRegistered(true);
+      setRegisteredReference(
+        confirmedParticipant.mpesa_reference || checkout.reference || null,
+      );
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {},
+      );
+
+      router.replace("/");
+
+      Alert.alert(
+        "Registered",
+        "Your payment was confirmed and you are now registered for this program.",
+      );
+    } catch (err) {
+      console.error("[Program Checkout Error]:", err);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
+        () => {},
+      );
+      Alert.alert(
+        "Couldn't start payment",
+        err?.message ||
+          "Something went wrong while starting Paystack checkout.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -139,7 +281,6 @@ export default function RejPrograms() {
     try {
       setSubmitting(true);
 
-      // Record participant registration along with M-Pesa reference
       const { error } = await supabase.from("program_participants").insert([
         {
           program_id: program.id,
@@ -159,7 +300,7 @@ export default function RejPrograms() {
       setIsRegistered(true);
 
       Alert.alert(
-        "Payment Submitted 🎉",
+        "Payment Submitted",
         `Your registration and M-Pesa reference (${formattedRef}) have been recorded. You can now view the meeting details below.`,
       );
     } catch (err) {
@@ -207,7 +348,6 @@ export default function RejPrograms() {
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
-      {/* Header Bar */}
       <View style={styles.navHeader}>
         <TouchableOpacity
           onPress={() => router.back()}
@@ -225,7 +365,6 @@ export default function RejPrograms() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Banner / Poster */}
         {program.poster_url ? (
           <Image
             source={{ uri: program.poster_url }}
@@ -239,7 +378,6 @@ export default function RejPrograms() {
           </View>
         )}
 
-        {/* Content Details */}
         <View style={styles.card}>
           <View style={styles.badgeRow}>
             <View style={styles.categoryBadge}>
@@ -268,7 +406,6 @@ export default function RejPrograms() {
 
           <View style={styles.divider} />
 
-          {/* Time & Date */}
           <View style={styles.infoRow}>
             <Ionicons name="time-outline" size={18} color="#16A34A" />
             <Text style={styles.infoText}>
@@ -295,7 +432,6 @@ export default function RejPrograms() {
             </>
           )}
 
-          {/* Conditional Meeting Link / Location Handling */}
           <View style={styles.locationContainer}>
             <View style={styles.infoRow}>
               <Ionicons
@@ -317,7 +453,6 @@ export default function RejPrograms() {
               </Text>
             </View>
 
-            {/* UNLOCKED: Display link/location after registration or payment */}
             {isRegistered ? (
               <View style={styles.unlockedBox}>
                 <View
@@ -385,7 +520,6 @@ export default function RejPrograms() {
                 )}
               </View>
             ) : (
-              /* LOCKED: Banner explaining link is hidden until registered/paid */
               <View style={styles.lockedBox}>
                 <Ionicons
                   name="lock-closed-outline"
@@ -403,13 +537,11 @@ export default function RejPrograms() {
 
           <View style={styles.divider} />
 
-          {/* Description */}
           <Text style={styles.sectionHeader}>About This Program</Text>
           <Text style={styles.description}>
             {program.description || "No description provided."}
           </Text>
 
-          {/* Moderators */}
           {moderators.length > 0 && (
             <>
               <View style={styles.divider} />
@@ -432,7 +564,6 @@ export default function RejPrograms() {
         </View>
       </ScrollView>
 
-      {/* Action Footer */}
       <View style={styles.footerContainer}>
         {isRegistered ? (
           <View style={styles.registeredBanner}>
@@ -445,13 +576,19 @@ export default function RejPrograms() {
           <TouchableOpacity
             style={styles.payButton}
             activeOpacity={0.8}
-            onPress={() => setPaymentModalVisible(true)}
+            onPress={handlePaystackProgramCheckout}
             disabled={submitting}
           >
-            <Ionicons name="card-outline" size={20} color="#FFFFFF" />
-            <Text style={styles.payButtonText}>
-              Pay {program.currency} {program.amount} via M-Pesa
-            </Text>
+            {submitting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <Ionicons name="card-outline" size={20} color="#FFFFFF" />
+                <Text style={styles.payButtonText}>
+                  Pay {program.currency} {program.amount} & Register
+                </Text>
+              </>
+            )}
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
@@ -474,7 +611,6 @@ export default function RejPrograms() {
         )}
       </View>
 
-      {/* M-Pesa Payment Modal */}
       <Modal
         visible={paymentModalVisible}
         animationType="slide"
@@ -496,7 +632,6 @@ export default function RejPrograms() {
                 below.
               </Text>
 
-              {/* QR Code Container */}
               <View style={styles.qrContainer}>
                 <Image
                   source={{
@@ -507,7 +642,6 @@ export default function RejPrograms() {
                 <Text style={styles.qrCaption}>Scan with M-Pesa App</Text>
               </View>
 
-              {/* Paybill Instructions */}
               <View style={styles.paybillBox}>
                 <Text style={styles.paybillLabel}>
                   Paybill Number:{" "}
@@ -525,7 +659,6 @@ export default function RejPrograms() {
                 </Text>
               </View>
 
-              {/* Reference Input */}
               <Text style={styles.inputLabel}>
                 M-Pesa Transaction Reference
               </Text>

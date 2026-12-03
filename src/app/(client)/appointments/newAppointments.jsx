@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -17,6 +18,7 @@ import {
 import Animated, {
   FadeInLeft,
   FadeInRight,
+  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -46,7 +48,7 @@ import {
   upcomingWeekdays,
   validateKenyanPhone,
 } from "../../../components/client/booking/slots";
-import { notifyCounselorBooking, sendEmail } from "../../../services/emailServer";
+import { sendEmail } from "../../../services/emailServer";
 import {
   clientBookingEmail,
   counselorBookingEmail,
@@ -350,17 +352,39 @@ export default function NewAppointmentScreen() {
     try {
       setSubmitting(true);
 
-      const {
+      let {
         data: { user },
         error: userError,
       } = await supabase.auth.getUser();
-      if (userError || !user)
-        return fail("Sign in required", "Please sign in to book.");
+
+      if (userError || !user) {
+        const refreshed = await supabase.auth.refreshSession();
+        user = refreshed.data?.user ?? null;
+        userError = refreshed.error ?? null;
+      }
+
+      if (userError || !user) {
+        return fail(
+          "Sign in required",
+          userError?.message || "Your session expired. Please sign in again.",
+        );
+      }
+
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !session?.access_token) {
+        return fail(
+          "Session missing",
+          "Could not verify your login token. Please sign out and sign in again.",
+        );
+      }
 
       const start = atMinutes(form.dateStr, form.slot);
-      const end = addMinutes(start, form.duration); // end = start + duration
+      const end = addMinutes(start, form.duration);
 
-      // Re-check right before saving: someone may have taken the slot meanwhile.
       const latest = await loadBusy(form.counselorId, form.dateStr);
       if (latest.some((x) => start < x.end && end > x.start)) {
         setBusy(latest);
@@ -371,45 +395,115 @@ export default function NewAppointmentScreen() {
         );
       }
 
-      // SIMULATED payment. Replace with a real M-Pesa STK push + confirmation.
-      const mpesaRef = `MX${Math.floor(100000 + Math.random() * 900000)}`;
+      const amountToCharge = pricing?.amount ? Number(pricing.amount) : 2000;
+      const currencyCode = pricing?.currency || "KES";
 
-      const { error } = await supabase.from("appointments").insert([
-        {
-          client_id: user.id,
-          counselor_id: form.counselorId,
-          counseling_type: form.type,
-          reasons: form.reasons,
-          other_reason: form.reasons.includes("Other")
-            ? form.otherReason.trim()
-            : null,
-          session_goals: form.goals.trim(),
-          had_therapy_before: form.therapy,
-          agreed_terms: form.agreed,
-          payment_status: "completed",
-          payment_amount: pricing?.amount ? Number(pricing.amount) : 0,
-          currency: pricing?.currency || "KES",
-          mpesa_transaction_reference: mpesaRef,
-          scheduled_start_time: start.toISOString(),
-          scheduled_end_time: end.toISOString(),
-          duration_minutes: form.duration,
-          session_mode: form.mode,
-          client_call_phone:
-            form.mode === "phone" ? form.callPhone.trim() : null,
-          status: "scheduled",
-        },
-      ]);
+      if (!Number.isFinite(amountToCharge) || amountToCharge <= 0) {
+        return fail(
+          "Pricing unavailable",
+          "Session fee is not configured properly right now.",
+        );
+      }
 
-      if (error) {
-        // 23P01 = the database's no-overlap rule caught a race.
-        if (error.code === "23P01") {
-          goTo(6);
-          return fail(
-            "Time just taken",
-            "Someone booked that time. Please pick another.",
-          );
+      const bookingPayload = {
+        counselor_id: form.counselorId,
+        counseling_type: form.type,
+        reasons: form.reasons,
+        other_reason: form.reasons.includes("Other")
+          ? form.otherReason.trim()
+          : null,
+        session_goals: form.goals.trim(),
+        had_therapy_before: form.therapy,
+        agreed_terms: form.agreed,
+        payment_amount: amountToCharge,
+        currency: currencyCode,
+        scheduled_start_time: start.toISOString(),
+        scheduled_end_time: end.toISOString(),
+        duration_minutes: form.duration,
+        session_mode: form.mode,
+        client_call_phone: form.mode === "phone" ? form.callPhone.trim() : null,
+      };
+
+      const { data: checkout, error: checkoutError } =
+        await supabase.functions.invoke("smooth-service", {
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: {
+            kind: "appointment",
+            booking: bookingPayload,
+          },
+        });
+
+      if (checkoutError || !checkout?.authorization_url) {
+        let readableError =
+          checkout?.error ||
+          checkoutError?.message ||
+          "Could not initialize Paystack payment.";
+
+        if (checkoutError?.context) {
+          try {
+            const rawText = await checkoutError.context.text();
+            console.error("[Checkout Error] Raw server response:", rawText);
+            if (rawText) {
+              try {
+                const parsed = JSON.parse(rawText);
+                readableError = parsed?.error || parsed?.message || rawText;
+              } catch {
+                readableError = rawText;
+              }
+            }
+          } catch (readErr) {
+            console.error(
+              "[Checkout Error] Failed to read error context:",
+              readErr,
+            );
+          }
         }
-        throw error;
+
+        throw new Error(readableError);
+      }
+
+      const redirectUrl = "nextstephub://payment-return";
+
+      const authResult = await WebBrowser.openAuthSessionAsync(
+        checkout.authorization_url,
+        redirectUrl,
+      );
+
+      console.log("[Paystack Browser Result]:", authResult);
+
+      let confirmedAppt = null;
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const { data: row, error: pollErr } = await supabase
+          .from("appointments")
+          .select("id, status, payment_status, mpesa_transaction_reference")
+          .eq("client_id", user.id)
+          .eq("scheduled_start_time", start.toISOString())
+          .maybeSingle();
+
+        if (pollErr) {
+          console.error("[Booking Poll] Error checking appointment:", pollErr);
+        }
+
+        if (
+          row &&
+          (row.payment_status === "completed" || row.payment_status === "paid")
+        ) {
+          confirmedAppt = row;
+          break;
+        }
+
+        if (attempt < 19) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+      }
+
+      if (!confirmedAppt) {
+        return fail(
+          "Payment not completed",
+          "No appointment was booked because payment was not completed or confirmed.",
+        );
       }
 
       const how = form.mode === "phone" ? "phone" : "online";
@@ -465,9 +559,12 @@ export default function NewAppointmentScreen() {
       dir.current = 1;
       setStep(DONE);
     } catch (err) {
-      console.error("Booking error:", err);
+      console.error("[Booking Submit Error]:", err);
       buzz(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Couldn't book", err?.message || "Please try again.");
+      Alert.alert(
+        "Couldn't complete booking",
+        err?.message || "Something went wrong while starting payment.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -649,6 +746,7 @@ export default function NewAppointmentScreen() {
           >
             <Animated.View
               key={step}
+              layout={LinearTransition.springify().damping(18)}
               entering={(dir.current > 0 ? FadeInRight : FadeInLeft).duration(
                 260,
               )}
