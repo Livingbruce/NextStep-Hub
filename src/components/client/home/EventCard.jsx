@@ -1,65 +1,189 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { Pressable, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  FlatList,
+  Image,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import Animated, {
   FadeInDown,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
-
-import { styles } from "../../../styles/(client)/Dashboard";
-import { totalDays } from "../../counselor/programs/schedule";
+import { supabase } from "../../../../libs/supabase";
+import {
+  getMemoryCache,
+  readWidgetCache,
+  writeWidgetCache,
+} from "../../../../libs/widgetCache";
+import useJoinSession from "../../call/useJoinSession";
+import Skeleton from "./Skeleton";
 import { formatWhen } from "./time";
+
+const PALETTE = {
+  cardBg: "#FBFAF8",
+  support: "#202A40",
+  mutedText: "#555E70",
+  accent: "#2E806D",
+  accentSoft: "#E5F2EE",
+  border: "#E6E2DA",
+};
+
+const CACHE_SCOPE = "event_card";
+const CARD_GAP = 10;
+const PEEK_WIDTH = 22;
 
 const LOCATION = {
   virtual: {
     icon: "videocam-outline",
-    label: "Online",
+    label: "Virtual",
     action: "Join meeting",
     actionIcon: "videocam",
-    color: "#0284C7",
+    color: "#2E806D",
+  },
+  audio: {
+    icon: "call-outline",
+    label: "Audio",
+    action: "Join call",
+    actionIcon: "call",
+    color: "#2E806D",
   },
   phone: {
     icon: "call-outline",
-    label: "By phone",
+    label: "Audio",
     action: "Join call",
     actionIcon: "call",
-    color: "#2563EB",
+    color: "#2E806D",
   },
   physical: {
     icon: "location-outline",
     label: "In person",
     action: "View venue",
     actionIcon: "location",
-    color: "#475569",
+    color: "#2E806D",
   },
   in_app_video: {
     icon: "videocam-outline",
-    label: "In-app video",
+    label: "Virtual",
     action: "Join session",
     actionIcon: "videocam",
-    color: "#15803D",
+    color: "#2E806D",
   },
   in_app_audio: {
     icon: "call-outline",
-    label: "In-app audio",
+    label: "Audio",
     action: "Join session",
     actionIcon: "call",
-    color: "#15803D",
+    color: "#2E806D",
   },
 };
 
-export default function EventCard({
+function getProgramDaysCount(program) {
+  if (!program) return 1;
+  if (typeof program.total_days === "number" && program.total_days > 0) {
+    return program.total_days;
+  }
+  if (Array.isArray(program.schedule) && program.schedule.length > 0) {
+    return program.schedule.length;
+  }
+  if (program.starts_at && program.ends_at) {
+    const start = new Date(program.starts_at);
+    const end = new Date(program.ends_at);
+    if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
+      const diffDays = Math.ceil((end - start) / (1000 * 60 * 60 * 24));
+      if (diffDays > 1) return diffDays;
+    }
+  }
+  return 1;
+}
+
+function formatClockTime(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+function formatDateLabel(value) {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatTimeRange(startsAt, endsAt) {
+  const startClock = formatClockTime(startsAt);
+  const endClock = formatClockTime(endsAt);
+
+  if (startClock && endClock) {
+    return `${startClock} – ${endClock}`;
+  }
+  if (startClock) {
+    return startClock;
+  }
+  return formatWhen(startsAt);
+}
+
+function EventCardSkeleton({ cardWidth, isCompact }) {
+  const cardHeight = isCompact ? 182 : 192;
+  return (
+    <View
+      style={[styles.card, { width: cardWidth || "100%", height: cardHeight }]}
+    >
+      <View style={styles.innerRow}>
+        <Skeleton width="36%" height={cardHeight} radius={0} />
+        <View style={styles.details}>
+          <View style={styles.topMeta}>
+            <Skeleton width={70} height={20} radius={999} />
+            <Skeleton width={86} height={12} radius={6} />
+          </View>
+          <Skeleton width="88%" height={18} radius={6} />
+          <Skeleton width="64%" height={13} radius={6} />
+          <Skeleton width="74%" height={13} radius={6} />
+          <Skeleton width={106} height={30} radius={10} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function SingleEventCard({
   program,
   registered,
   index = 0,
   cardStyle,
+  cardWidth,
   onRegister,
   onOpenLocation,
 }) {
-  const loc = LOCATION[program.location_type] || LOCATION.physical;
-  const date = new Date(program.starts_at);
+  const { width } = useWindowDimensions();
+  const [imgError, setImgError] = useState(false);
+
+  const isCompact = width < 375;
+  const cardHeight = isCompact ? 182 : 192;
+  const posterWidth = "36%";
+  const resolvedWidth = cardWidth || "100%";
+
+  const loc = LOCATION[program.location_type] || LOCATION.virtual;
   const press = useSharedValue(1);
 
   const anim = useAnimatedStyle(() => ({
@@ -67,151 +191,628 @@ export default function EventCard({
   }));
 
   const fee = program.is_paid
-    ? `${program.currency || "KES"} ${Number(program.amount).toLocaleString()}`
+    ? `${program.currency || "KES"} ${Number(program.amount || 0).toLocaleString()}`
     : "Free";
 
-  const isInApp =
-    program.location_type === "in_app_video" ||
-    program.location_type === "in_app_audio";
-
+  const isInAppVideo = program.location_type === "in_app_video";
   const isLive = program.call_status === "live";
+  const isWaitingForHost = Boolean(registered && isInAppVideo && !isLive);
 
-  const actionLabel = isInApp
-    ? isLive
-      ? "Join session"
-      : "Waiting for host"
-    : loc.action;
+  const actionLabel = registered
+    ? isInAppVideo
+      ? isLive
+        ? "Join session"
+        : "Waiting for host"
+      : loc.action
+    : "Register Now";
+
+  const daysCount = getProgramDaysCount(program);
+  const dateLabel = program.date || formatDateLabel(program.starts_at);
+  const timeRangeLabel =
+    program.time || formatTimeRange(program.starts_at, program.ends_at);
+
+  const locationSummary = program.location_details
+    ? `${loc.label} • ${program.location_details}`
+    : daysCount > 1
+      ? `${loc.label} • ${daysCount} days`
+      : loc.label;
+
+  const hasPosterUri = Boolean(program.poster_url) && !imgError;
+
+  const handleCtaPress = () => {
+    if (isWaitingForHost) return;
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+
+    if (registered) {
+      onOpenLocation?.(program);
+    } else {
+      onRegister?.(program);
+    }
+  };
 
   return (
     <Animated.View
       entering={FadeInDown.delay(index * 90).duration(500)}
-      style={[cardStyle, anim]}
+      style={[
+        styles.card,
+        { width: resolvedWidth, height: cardHeight },
+        cardStyle,
+        anim,
+      ]}
     >
       <Pressable
         onPressIn={() => press.set(withSpring(0.985))}
         onPressOut={() => press.set(withSpring(1))}
-        style={styles.cardContainer}
+        style={styles.innerRow}
         accessibilityRole="summary"
       >
-        <View style={styles.eventHeaderRow}>
-          <View style={styles.dateBlock}>
-            <Text style={styles.dateDay}>{date.getDate()}</Text>
-            <Text style={styles.dateMonth}>
-              {date
-                .toLocaleString("en-US", {
-                  month: "short",
-                })
-                .toUpperCase()}
-            </Text>
-          </View>
-
-          <View style={{ flex: 1 }}>
-            <View style={styles.badgeTag}>
-              <Text style={styles.badgeText} numberOfLines={1}>
+        <View
+          style={[
+            styles.posterBox,
+            {
+              width: posterWidth,
+              height: cardHeight,
+            },
+          ]}
+          pointerEvents="none"
+        >
+          {hasPosterUri ? (
+            <Image
+              source={{ uri: program.poster_url }}
+              style={styles.posterImage}
+              resizeMode="cover"
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <View style={styles.posterFallback}>
+              <Ionicons
+                name="calendar-outline"
+                size={26}
+                color={PALETTE.accent}
+              />
+              <Text style={styles.fallbackLabel} numberOfLines={2}>
                 {program.category || "Event"}
+              </Text>
+            </View>
+          )}
+          <LinearGradient
+            colors={[
+              "rgba(251,250,248,0)",
+              "rgba(251,250,248,0.45)",
+              PALETTE.cardBg,
+              PALETTE.cardBg,
+            ]}
+            locations={[0, 0.6, 0.92, 1]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.fadeOverlay}
+          />
+        </View>
+
+        <View style={styles.details}>
+          <View style={styles.topMeta}>
+            <View
+              style={[
+                styles.pill,
+                {
+                  backgroundColor: program.is_paid
+                    ? "rgba(45,38,75,0.08)"
+                    : PALETTE.accentSoft,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.pillText,
+                  {
+                    color: program.is_paid ? PALETTE.support : PALETTE.accent,
+                  },
+                ]}
+              >
+                {program.is_paid ? fee.toUpperCase() : "FREE EVENT"}
               </Text>
             </View>
 
             <Text
-              style={[styles.cardTitle, { marginTop: 6 }]}
-              numberOfLines={2}
+              style={styles.categoryLabel}
+              numberOfLines={1}
+              ellipsizeMode="tail"
             >
-              {program.title}
+              {program.category || "Wellness Program"}
             </Text>
           </View>
-        </View>
 
-        {!!program.description && (
-          <Text style={styles.cardSubText} numberOfLines={2}>
-            {program.description}
+          <Text
+            style={[styles.title, isCompact && styles.titleCompact]}
+            numberOfLines={2}
+            ellipsizeMode="tail"
+          >
+            {program.title}
           </Text>
-        )}
 
-        <View style={styles.metaWrap}>
-          <View style={styles.metaPill}>
-            <Ionicons name="time-outline" size={13} color="#64748B" />
-            <Text style={styles.metaPillText}>
-              {formatWhen(program.starts_at)}
-            </Text>
-          </View>
-
-          {totalDays(program) > 1 && (
-            <View style={styles.metaPill}>
-              <Ionicons name="layers-outline" size={13} color="#64748B" />
-              <Text style={styles.metaPillText}>{totalDays(program)} days</Text>
+          {!!dateLabel && (
+            <View style={styles.infoRow}>
+              <Ionicons
+                name="calendar-outline"
+                size={14}
+                color={PALETTE.mutedText}
+              />
+              <Text style={styles.metaText} numberOfLines={1}>
+                {dateLabel}
+              </Text>
             </View>
           )}
 
-          <View style={styles.metaPill}>
-            <Ionicons name={loc.icon} size={13} color="#64748B" />
-            <Text style={styles.metaPillText}>{loc.label}</Text>
-          </View>
+          {!!timeRangeLabel && (
+            <View style={styles.infoRow}>
+              <Ionicons
+                name="time-outline"
+                size={14}
+                color={PALETTE.mutedText}
+              />
+              <Text style={styles.metaText} numberOfLines={1}>
+                {timeRangeLabel}
+              </Text>
+            </View>
+          )}
 
-          <View
-            style={[
-              styles.metaPill,
-              program.is_paid ? styles.metaPaid : styles.metaFree,
-            ]}
-          >
-            <Text
-              style={[
-                styles.metaPillText,
-                {
-                  color: program.is_paid ? "#B45309" : "#15803D",
-                  fontWeight: "800",
-                },
-              ]}
-            >
-              {fee}
+          <View style={styles.infoRow}>
+            <Ionicons name={loc.icon} size={14} color={PALETTE.mutedText} />
+            <Text style={styles.metaText} numberOfLines={1}>
+              {locationSummary}
             </Text>
           </View>
+
+          <View style={styles.buttonRow}>
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                isWaitingForHost && styles.actionBtnDisabled,
+              ]}
+              onPress={handleCtaPress}
+              disabled={isWaitingForHost}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+            >
+              <Text style={styles.actionBtnText} numberOfLines={1}>
+                {actionLabel}
+              </Text>
+              <Ionicons
+                name={
+                  registered
+                    ? isWaitingForHost
+                      ? "time-outline"
+                      : loc.actionIcon
+                    : "arrow-forward"
+                }
+                size={15}
+                color="#FFFFFF"
+              />
+            </TouchableOpacity>
+          </View>
         </View>
-
-        {registered ? (
-          <Pressable
-            onPress={() => {
-              if (isInApp && !isLive) return;
-
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                () => {},
-              );
-
-              onOpenLocation?.();
-            }}
-            disabled={isInApp && !isLive}
-            style={[
-              styles.primaryButton,
-              {
-                backgroundColor: isInApp && !isLive ? "#94A3B8" : loc.color,
-              },
-            ]}
-            accessibilityRole="button"
-          >
-            <Ionicons
-              name={isInApp && !isLive ? "time-outline" : loc.actionIcon}
-              size={16}
-              color="#FFFFFF"
-            />
-
-            <Text style={styles.primaryBtnText}>{actionLabel}</Text>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(
-                () => {},
-              );
-
-              onRegister?.();
-            }}
-            style={styles.primaryButton}
-            accessibilityRole="button"
-          >
-            <Text style={styles.primaryBtnText}>Register now</Text>
-            <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-          </Pressable>
-        )}
       </Pressable>
     </Animated.View>
   );
 }
+
+export default function EventCard({
+  userId = null,
+  searchQuery = "",
+  refreshTrigger = 0,
+  program,
+  registered,
+  index = 0,
+  cardStyle,
+  cardWidth,
+  onRegister,
+  onOpenLocation,
+}) {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const joinInApp = useJoinSession();
+
+  const isStandaloneList = !program;
+  const initialMem = isStandaloneList
+    ? getMemoryCache(CACHE_SCOPE, userId)
+    : null;
+
+  const [programs, setPrograms] = useState(initialMem?.programs || []);
+  const [registeredIds, setRegisteredIds] = useState(
+    () => new Set(initialMem?.registeredIds || []),
+  );
+  const [loading, setLoading] = useState(isStandaloneList && !initialMem);
+
+  const isCompact = width < 375;
+  const innerWidth = Math.max(280, Math.min(width - 32, 680));
+  const peekCardWidth = Math.max(240, innerWidth - PEEK_WIDTH);
+  const snapInterval = peekCardWidth + CARD_GAP;
+
+  const loadPrograms = useCallback(async () => {
+    if (!isStandaloneList) return;
+    try {
+      const {
+        data: { session },
+        error: authError,
+      } = await supabase.auth.getSession();
+
+      const activeUid = userId || session?.user?.id || null;
+      if (authError || !session?.access_token || !activeUid) {
+        setPrograms([]);
+        setRegisteredIds(new Set());
+        setLoading(false);
+        return;
+      }
+
+      const cached = await readWidgetCache(CACHE_SCOPE, activeUid);
+      if (cached) {
+        setPrograms(cached.programs || []);
+        setRegisteredIds(new Set(cached.registeredIds || []));
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+
+      const { data: programData, error: programError } = await supabase
+        .from("programs")
+        .select(
+          "id, title, category, description, poster_url, starts_at, ends_at, total_days, schedule, location_type, location_details, call_status, call_mode, is_paid, amount, currency",
+        )
+        .gte("ends_at", new Date().toISOString())
+        .order("starts_at", { ascending: true })
+        .limit(3);
+
+      if (programError) {
+        console.error("EventCard programs query failed:", programError);
+        return;
+      }
+
+      const list = Array.isArray(programData) ? programData : [];
+      let nextRegIds = [];
+
+      const programIds = list.map((p) => p.id);
+      if (programIds.length > 0) {
+        const { data: userRegs, error: regError } = await supabase
+          .from("program_participants")
+          .select("program_id")
+          .eq("client_id", activeUid)
+          .in("program_id", programIds);
+
+        if (!regError && Array.isArray(userRegs)) {
+          nextRegIds = userRegs.map((r) => r.program_id);
+        }
+      }
+
+      setPrograms(list);
+      setRegisteredIds(new Set(nextRegIds));
+      await writeWidgetCache(CACHE_SCOPE, activeUid, {
+        programs: list,
+        registeredIds: nextRegIds,
+      });
+    } catch (err) {
+      console.error("EventCard load failed:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [isStandaloneList, userId]);
+
+  useEffect(() => {
+    loadPrograms();
+  }, [loadPrograms, refreshTrigger]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPrograms();
+    }, [loadPrograms]),
+  );
+
+  const handleDefaultAction = (item) => {
+    if (onOpenLocation) {
+      onOpenLocation(item);
+      return;
+    }
+
+    const { id, title, location_type, location_details, call_status } = item;
+
+    if (location_type === "in_app_video" || location_type === "in_app_audio") {
+      if (call_status !== "live") {
+        Alert.alert(
+          "Session not started",
+          "The host has not started this session yet. Please wait until it goes live.",
+        );
+        return;
+      }
+
+      joinInApp({
+        kind: "program",
+        roomId: id,
+        role: "client",
+        peerName: title,
+        subtitle: "Live program",
+        video: location_type === "in_app_video",
+      });
+      return;
+    }
+
+    if (location_type === "virtual") {
+      if (!location_details) {
+        Alert.alert("Notice", "The meeting link is not yet available.");
+        return;
+      }
+      const url = location_details.startsWith("http")
+        ? location_details
+        : `https://${location_details}`;
+      Linking.openURL(url).catch(() =>
+        Alert.alert("Error", "Could not open the meeting link."),
+      );
+      return;
+    }
+
+    if (location_type === "phone") {
+      if (!location_details) {
+        Alert.alert("Notice", "The phone number is not yet available.");
+        return;
+      }
+      const cleanPhone = location_details.replace(/[^0-9+]/g, "");
+      Linking.openURL(`tel:${cleanPhone}`).catch(() =>
+        Alert.alert("Error", "Could not initiate the call."),
+      );
+      return;
+    }
+
+    if (location_type === "physical") {
+      Alert.alert(
+        "Venue Location",
+        location_details || "Venue details are not yet available.",
+      );
+    }
+  };
+
+  const handleDefaultRegister = (item) => {
+    if (onRegister) {
+      onRegister(item);
+      return;
+    }
+    router.push({
+      pathname: "programs/regPrograms",
+      params: {
+        programId: item.id,
+        title: item.title,
+        description: item.description,
+        starts_at: item.starts_at,
+        is_paid: item.is_paid,
+        amount: item.amount,
+      },
+    });
+  };
+
+  if (!isStandaloneList) {
+    return (
+      <SingleEventCard
+        program={program}
+        registered={registered}
+        index={index}
+        cardStyle={cardStyle}
+        cardWidth={cardWidth}
+        onRegister={onRegister}
+        onOpenLocation={onOpenLocation}
+      />
+    );
+  }
+
+  if (loading && programs.length === 0) {
+    return <EventCardSkeleton cardWidth="100%" isCompact={isCompact} />;
+  }
+
+  const q = String(searchQuery || "")
+    .trim()
+    .toLowerCase();
+  const visiblePrograms = q
+    ? programs.filter(
+        (p) =>
+          p.title?.toLowerCase().includes(q) ||
+          p.category?.toLowerCase().includes(q) ||
+          p.description?.toLowerCase().includes(q),
+      )
+    : programs;
+
+  if (visiblePrograms.length === 0) {
+    return (
+      <View style={styles.emptyCard}>
+        <Text style={styles.emptyTitle}>No upcoming programs</Text>
+        <Text style={styles.emptySubtitle}>
+          Check the programs catalog for self-paced resources and newly
+          scheduled workshops.
+        </Text>
+      </View>
+    );
+  }
+
+  if (visiblePrograms.length > 1) {
+    return (
+      <FlatList
+        data={visiblePrograms}
+        keyExtractor={(item) => item.id}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        decelerationRate="fast"
+        snapToInterval={snapInterval}
+        snapToAlignment="start"
+        disableIntervalMomentum
+        style={{ marginRight: -16 }}
+        contentContainerStyle={{
+          paddingRight: 16,
+          gap: CARD_GAP,
+        }}
+        renderItem={({ item, index: idx }) => (
+          <SingleEventCard
+            program={item}
+            registered={registeredIds.has(item.id)}
+            index={idx}
+            cardWidth={peekCardWidth}
+            onRegister={handleDefaultRegister}
+            onOpenLocation={handleDefaultAction}
+          />
+        )}
+      />
+    );
+  }
+
+  return (
+    <SingleEventCard
+      program={visiblePrograms[0]}
+      registered={registeredIds.has(visiblePrograms[0].id)}
+      index={0}
+      onRegister={handleDefaultRegister}
+      onOpenLocation={handleDefaultAction}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: PALETTE.cardBg,
+    borderRadius: 23,
+    borderWidth: 1.2,
+    borderColor: PALETTE.border,
+    overflow: "hidden",
+    shadowColor: PALETTE.support,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  innerRow: {
+    flex: 1,
+    flexDirection: "row",
+  },
+  posterBox: {
+    overflow: "hidden",
+    backgroundColor: PALETTE.accentSoft,
+    marginRight: -1,
+  },
+  posterImage: {
+    width: "100%",
+    height: "100%",
+  },
+  posterFallback: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  fallbackLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: PALETTE.support,
+    textAlign: "center",
+  },
+  fadeOverlay: {
+    position: "absolute",
+    top: 0,
+    right: -1,
+    bottom: 0,
+    width: 44,
+  },
+  details: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    justifyContent: "space-between",
+  },
+  topMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    minWidth: 0,
+  },
+  pill: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    flexShrink: 0,
+  },
+  pillText: {
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.25,
+  },
+  categoryLabel: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 10.5,
+    fontWeight: "500",
+    color: PALETTE.mutedText,
+  },
+  title: {
+    fontSize: 15.5,
+    lineHeight: 19.5,
+    fontWeight: "800",
+    color: PALETTE.support,
+    letterSpacing: -0.3,
+  },
+  titleCompact: {
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  infoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+  },
+  metaText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 11,
+    fontWeight: "500",
+    color: PALETTE.mutedText,
+  },
+  buttonRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  actionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "flex-start",
+    gap: 7,
+    backgroundColor: PALETTE.accent,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  actionBtnDisabled: {
+    backgroundColor: "#94A3B8",
+  },
+  actionBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "700",
+  },
+  emptyCard: {
+    backgroundColor: PALETTE.cardBg,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    padding: 18,
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  emptyTitle: {
+    fontSize: 14.5,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+  emptySubtitle: {
+    fontSize: 12.5,
+    fontWeight: "400",
+    color: PALETTE.mutedText,
+    lineHeight: 17.5,
+  },
+});

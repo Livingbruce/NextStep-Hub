@@ -4,7 +4,9 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import {
   Alert,
+  KeyboardAvoidingView,
   Linking,
+  Platform,
   RefreshControl,
   ScrollView,
   Text,
@@ -360,75 +362,84 @@ export default function ProgramsScreen() {
 
   return (
     <SafeAreaView style={pg.container} edges={["top"]}>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={pg.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#936D9A"
-            colors={["#936D9A"]}
-          />
-        }
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
       >
-        <View style={pg.content}>
-          {/* Header */}
-          <View style={pg.headerRow}>
-            {router.canGoBack() && (
-              <PressableScale
-                haptic
-                style={pg.backBtn}
-                onPress={() => router.back()}
-                accessibilityLabel="Go back"
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={pg.scrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor="#936D9A"
+              colors={["#936D9A"]}
+            />
+          }
+        >
+          <View style={pg.content}>
+            {/* Header */}
+            <View style={pg.headerRow}>
+              {router.canGoBack() && (
+                <PressableScale
+                  haptic
+                  style={pg.backBtn}
+                  onPress={() => router.back()}
+                  accessibilityLabel="Go back"
+                >
+                  <Ionicons name="arrow-back" size={20} color="#0F172A" />
+                </PressableScale>
+              )}
+
+              <View style={{ flex: 1 }}>
+                <Text style={pg.title}>Programs</Text>
+
+                <Text style={pg.subtitle}>
+                  Guidance tracks and live workshops
+                </Text>
+              </View>
+            </View>
+
+            {/* Tabs */}
+            <AnimatedTabs
+              tabs={tabs}
+              active={activeTab}
+              onChange={setActiveTab}
+            />
+
+            {/* Error state */}
+            {error && (
+              <Animated.View
+                entering={FadeIn.duration(250)}
+                style={pg.errorBox}
               >
-                <Ionicons name="arrow-back" size={20} color="#0F172A" />
-              </PressableScale>
+                <Ionicons name="alert-circle" size={20} color="#DC2626" />
+
+                <Text style={pg.errorText}>Couldn't load your programs.</Text>
+
+                <PressableScale onPress={fetchMyPrograms}>
+                  <Text style={pg.errorRetry}>Retry</Text>
+                </PressableScale>
+              </Animated.View>
             )}
 
-            <View style={{ flex: 1 }}>
-              <Text style={pg.title}>Programs</Text>
-
-              <Text style={pg.subtitle}>
-                Guidance tracks and live workshops
-              </Text>
-            </View>
+            {/* Body */}
+            {activeTab === "mine" && loading ? (
+              <ProgramsSkeleton
+                count={columns * 2}
+                itemWidth={itemWidth}
+                gap={GAP}
+              />
+            ) : activeTab === "mine" ? (
+              mineBody()
+            ) : (
+              exploreBody()
+            )}
           </View>
-
-          {/* Tabs */}
-          <AnimatedTabs
-            tabs={tabs}
-            active={activeTab}
-            onChange={setActiveTab}
-          />
-
-          {/* Error state */}
-          {error && (
-            <Animated.View entering={FadeIn.duration(250)} style={pg.errorBox}>
-              <Ionicons name="alert-circle" size={20} color="#DC2626" />
-
-              <Text style={pg.errorText}>Couldn't load your programs.</Text>
-
-              <PressableScale onPress={fetchMyPrograms}>
-                <Text style={pg.errorRetry}>Retry</Text>
-              </PressableScale>
-            </Animated.View>
-          )}
-
-          {/* Body */}
-          {activeTab === "mine" && loading ? (
-            <ProgramsSkeleton
-              count={columns * 2}
-              itemWidth={itemWidth}
-              gap={GAP}
-            />
-          ) : activeTab === "mine" ? (
-            mineBody()
-          ) : (
-            exploreBody()
-          )}
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

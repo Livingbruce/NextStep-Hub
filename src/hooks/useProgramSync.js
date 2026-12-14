@@ -6,10 +6,13 @@ export default function useProgramSync(userId, onChange) {
   const cb = useRef(onChange);
   cb.current = onChange;
 
+  const appStateRef = useRef(AppState.currentState);
+
   useEffect(() => {
     if (!userId) return;
+
     const ch = supabase
-      .channel(`enroll-${userId}-${Date.now()}`)
+      .channel(`enroll-${userId}`)
       .on(
         "postgres_changes",
         {
@@ -18,13 +21,19 @@ export default function useProgramSync(userId, onChange) {
           table: "program_participants",
           filter: `client_id=eq.${userId}`,
         },
-        () => cb.current?.(),
+        () => cb.current?.({ refreshCards: true }),
       )
       .subscribe();
-    const sub = AppState.addEventListener(
-      "change",
-      (s) => s === "active" && cb.current?.(),
-    );
+
+    const sub = AppState.addEventListener("change", (nextState) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+
+      if (prevState !== "active" && nextState === "active") {
+        cb.current?.({ refreshCards: true });
+      }
+    });
+
     return () => {
       supabase.removeChannel(ch);
       sub.remove();
