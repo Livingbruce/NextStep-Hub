@@ -11,8 +11,9 @@ export default function useProgramSync(userId, onChange) {
   useEffect(() => {
     if (!userId) return;
 
+    const channelName = `enroll-${userId}-${Date.now()}`;
     const ch = supabase
-      .channel(`enroll-${userId}`)
+      .channel(channelName)
       .on(
         "postgres_changes",
         {
@@ -35,8 +36,8 @@ export default function useProgramSync(userId, onChange) {
     });
 
     return () => {
-      supabase.removeChannel(ch);
       sub.remove();
+      supabase.removeChannel(ch);
     };
   }, [userId]);
 }

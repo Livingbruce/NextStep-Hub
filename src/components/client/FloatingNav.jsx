@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -19,6 +19,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export const NAV_TRANSITION_MS = 220;
+
 const EASING = Easing.out(Easing.cubic);
 
 const COLORS = {
@@ -65,6 +66,7 @@ const TABS = [
 export function getNavMetrics(width) {
   const tablet = width >= 768;
   const compact = width < 360;
+
   const edge = compact ? 12 : 18;
   const maxWidth = tablet ? 560 : 420;
   const height = tablet ? 68 : 56;
@@ -90,40 +92,58 @@ export function getNavMetrics(width) {
 
 export function getNavClearance(width, bottomInset = 0, showIndicator = true) {
   const m = getNavMetrics(width);
+
   const indicatorSpace = showIndicator ? m.stackGap + m.indicatorHeight : 0;
+
   return m.height + indicatorSpace + Math.max(bottomInset, 10) + 16;
 }
 
+// Calculate all tab dimensions in one worklet.
 function computeLayout(p, m, labelW) {
   "worklet";
+
   const n = 4;
+
   const avail = m.pillWidth - m.pad * 2 - m.gap * (n - 1);
-  const maxActive = avail - (n - 1) * m.minTab;
+
+  const maxActive = Math.max(0, avail - (n - 1) * m.minTab);
 
   const acts = [];
   const activeW = [];
+
   let used = 0;
+
   for (let i = 0; i < n; i++) {
     const act = Math.max(0, 1 - Math.abs(p - i));
+
     const natural = m.padX * 2 + m.icon + m.iconGap + labelW[i];
+
     const wa = Math.min(Math.max(natural, m.minActive), maxActive);
+
     acts.push(act);
     activeW.push(wa);
+
     used += act * wa;
   }
 
   const rest = avail - used;
+
   const widths = [];
   const lefts = [];
+
   let x = 0;
+
   for (let i = 0; i < n; i++) {
     const w = acts[i] * activeW[i] + (rest * (1 - acts[i])) / (n - 1);
+
     widths.push(w);
     lefts.push(x);
+
     x += w + m.gap;
   }
 
   const c = Math.min(Math.max(p, 0), n - 1);
+
   const i0 = Math.floor(c);
   const i1 = Math.min(i0 + 1, n - 1);
   const f = c - i0;
@@ -136,14 +156,25 @@ function computeLayout(p, m, labelW) {
   };
 }
 
-function TabItem({ tab, index, m, layout, labelWidth, onPress, isActive }) {
+// Individual tab.
+const TabItem = memo(function TabItem({
+  tab,
+  index,
+  m,
+  layout,
+  labelWidth,
+  onPress,
+  isActive,
+}) {
   const tabStyle = useAnimatedStyle(() => ({
-    width: layout.value.widths[index],
+    width: layout.get().widths[index],
   }));
 
   const labelStyle = useAnimatedStyle(() => {
-    const L = layout.value;
+    const L = layout.get();
+
     const room = L.widths[index] - m.padX * 2 - m.icon - m.iconGap;
+
     const box = Math.max(0, Math.min(labelWidth, room));
 
     return {
@@ -154,11 +185,11 @@ function TabItem({ tab, index, m, layout, labelWidth, onPress, isActive }) {
   });
 
   const activeIconStyle = useAnimatedStyle(() => ({
-    opacity: layout.value.acts[index],
+    opacity: layout.get().acts[index],
   }));
 
   const idleIconStyle = useAnimatedStyle(() => ({
-    opacity: 1 - layout.value.acts[index],
+    opacity: 1 - layout.get().acts[index],
   }));
 
   return (
@@ -171,7 +202,12 @@ function TabItem({ tab, index, m, layout, labelWidth, onPress, isActive }) {
         accessibilityLabel={tab.label}
         style={styles.tabButton}
       >
-        <View style={{ width: m.icon, height: m.icon }}>
+        <View
+          style={{
+            width: m.icon,
+            height: m.icon,
+          }}
+        >
           <Animated.View style={[StyleSheet.absoluteFill, idleIconStyle]}>
             <Ionicons name={tab.icon} size={m.icon} color={COLORS.inactive} />
           </Animated.View>
@@ -202,17 +238,18 @@ function TabItem({ tab, index, m, layout, labelWidth, onPress, isActive }) {
       </TouchableOpacity>
     </Animated.View>
   );
-}
+});
 
-export default function FloatingNav({ activeTab, onSelectTab }) {
+function FloatingNav({ activeTab, onSelectTab }) {
   const { width } = useWindowDimensions();
+
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   const router = useRouter();
 
   const m = useMemo(() => getNavMetrics(width), [width]);
+
   const bottomOffset = Math.max(insets.bottom, 10);
-  const showIndicator = true;
 
   const resolvedTabKey = activeTab ?? "home";
 
@@ -221,44 +258,135 @@ export default function FloatingNav({ activeTab, onSelectTab }) {
     TABS.findIndex((tab) => tab.key === resolvedTabKey),
   );
 
+  // Animation shared value.
   const progress = useSharedValue(activeIndex);
-  useEffect(() => {
-    progress.value = withTiming(activeIndex, {
-      duration: reduceMotion ? 0 : NAV_TRANSITION_MS,
-      easing: EASING,
-    });
-  }, [activeIndex, reduceMotion, progress]);
 
+  // Prevent duplicate navigation requests.
+  const navigationPending = useRef(false);
+
+  const requestedIndex = useRef(null);
+
+  const navigationFrame = useRef(null);
+
+  // Label measurement.
   const [measured, setMeasured] = useState(() =>
-    TABS.map((t) => Math.ceil(t.label.length * m.fontSize * 0.56)),
+    TABS.map((tab) => Math.ceil(tab.label.length * m.fontSize * 0.56)),
   );
+
   const labelWidths = useSharedValue(measured);
+
+  // Recalculate label estimates when the font size changes.
   useEffect(() => {
-    labelWidths.value = measured;
+    const estimates = TABS.map((tab) =>
+      Math.ceil(tab.label.length * m.fontSize * 0.56),
+    );
+
+    setMeasured((previous) => {
+      const unchanged = previous.every(
+        (value, index) => value === estimates[index],
+      );
+
+      return unchanged ? previous : estimates;
+    });
+  }, [m.fontSize]);
+
+  useEffect(() => {
+    labelWidths.set(measured);
   }, [measured, labelWidths]);
 
+  // Calculate the entire animated layout once.
   const layout = useDerivedValue(() =>
-    computeLayout(progress.value, m, labelWidths.value),
+    computeLayout(progress.get(), m, labelWidths.get()),
   );
 
-  const onMeasure = (i) => (e) => {
-    const w = Math.ceil(e.nativeEvent.layout.width) + 1;
-    setMeasured((prev) =>
-      prev[i] === w ? prev : prev.map((v, j) => (j === i ? w : v)),
+  // Synchronize external route changes.
+  useEffect(() => {
+    if (requestedIndex.current !== null) {
+      if (requestedIndex.current === activeIndex) {
+        navigationPending.current = false;
+        requestedIndex.current = null;
+        return;
+      }
+
+      // A different route became active.
+      navigationPending.current = false;
+      requestedIndex.current = null;
+    }
+
+    progress.set(
+      withTiming(activeIndex, {
+        duration: reduceMotion ? 0 : NAV_TRANSITION_MS,
+        easing: EASING,
+      }),
     );
-  };
+  }, [activeIndex, reduceMotion, progress]);
 
-  const highlightStyle = useAnimatedStyle(() => ({
-    left: layout.value.left,
-    width: layout.value.width,
-  }));
+  // Measure labels.
+  const onMeasure = useCallback(
+    (index) => (event) => {
+      const measuredWidth = Math.ceil(event.nativeEvent.layout.width) + 1;
 
-  const handleTabPress = (tab) => {
-    if (tab.key === resolvedTabKey) return;
+      setMeasured((previous) => {
+        if (previous[index] === measuredWidth) {
+          return previous;
+        }
 
-    onSelectTab?.(tab.key);
-    router.replace(tab.route);
-  };
+        return previous.map((value, i) =>
+          i === index ? measuredWidth : value,
+        );
+      });
+    },
+    [],
+  );
+
+  // Animated active background.
+  const highlightStyle = useAnimatedStyle(() => {
+    const L = layout.get();
+
+    return {
+      left: L.left,
+      width: L.width,
+    };
+  });
+
+  // Immediate tab interaction.
+  const handleTabPress = useCallback(
+    (tab, index) => {
+      if (tab.key === resolvedTabKey) return;
+
+      if (navigationPending.current) return;
+
+      navigationPending.current = true;
+      requestedIndex.current = index;
+
+      // Start the animation before navigating.
+      progress.set(
+        withTiming(index, {
+          duration: reduceMotion ? 0 : NAV_TRANSITION_MS,
+          easing: EASING,
+        }),
+      );
+
+      onSelectTab?.(tab.key);
+
+      // Allow the UI thread to begin the animation.
+      navigationFrame.current = requestAnimationFrame(() => {
+        navigationFrame.current = null;
+
+        router.replace(tab.route);
+      });
+    },
+    [resolvedTabKey, progress, reduceMotion, onSelectTab, router],
+  );
+
+  // Clean up pending animation frame.
+  useEffect(() => {
+    return () => {
+      if (navigationFrame.current !== null) {
+        cancelAnimationFrame(navigationFrame.current);
+      }
+    };
+  }, []);
 
   return (
     <View
@@ -266,7 +394,7 @@ export default function FloatingNav({ activeTab, onSelectTab }) {
         styles.wrapper,
         {
           bottom: bottomOffset,
-          gap: showIndicator ? m.stackGap : 0,
+          gap: m.stackGap,
         },
       ]}
       pointerEvents="box-none"
@@ -283,52 +411,60 @@ export default function FloatingNav({ activeTab, onSelectTab }) {
           },
         ]}
       >
-        <View style={{ width: m.pillWidth - m.pad * 2, height: m.tabHeight }}>
+        <View
+          style={{
+            width: m.pillWidth - m.pad * 2,
+            height: m.tabHeight,
+          }}
+        >
           <Animated.View
             pointerEvents="none"
             style={[
               styles.highlight,
-              { height: m.tabHeight, borderRadius: m.tabHeight / 2 },
+              {
+                height: m.tabHeight,
+                borderRadius: m.tabHeight / 2,
+              },
               highlightStyle,
             ]}
           />
+
           <View style={[styles.row, { gap: m.gap }]}>
-            {TABS.map((tab, i) => (
+            {TABS.map((tab, index) => (
               <TabItem
                 key={tab.key}
                 tab={tab}
-                index={i}
+                index={index}
                 m={m}
                 layout={layout}
-                labelWidth={measured[i]}
-                isActive={i === activeIndex}
-                onPress={() => handleTabPress(tab)}
+                labelWidth={measured[index]}
+                isActive={index === activeIndex}
+                onPress={() => handleTabPress(tab, index)}
               />
             ))}
           </View>
         </View>
       </View>
 
-      {showIndicator && (
-        <View
-          style={{
-            width: m.indicatorWidth,
-            height: m.indicatorHeight,
-            borderRadius: 999,
-            backgroundColor: COLORS.indicator,
-          }}
-        />
-      )}
+      <View
+        style={{
+          width: m.indicatorWidth,
+          height: m.indicatorHeight,
+          borderRadius: 999,
+          backgroundColor: COLORS.indicator,
+        }}
+      />
 
+      {/* Hidden text measurement layer */}
       <View pointerEvents="none" style={styles.measure}>
-        {TABS.map((t, i) => (
+        {TABS.map((tab, index) => (
           <Text
-            key={t.key}
+            key={tab.key}
             numberOfLines={1}
-            onLayout={onMeasure(i)}
+            onLayout={onMeasure(index)}
             style={[styles.label, { fontSize: m.fontSize }]}
           >
-            {t.label}
+            {tab.label}
           </Text>
         ))}
       </View>
@@ -343,25 +479,32 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: "center",
   },
+
   pill: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     shadowColor: COLORS.shadow,
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
     shadowOpacity: 0.05,
     shadowRadius: 4,
     elevation: 2,
   },
+
   highlight: {
     position: "absolute",
     top: 0,
     backgroundColor: COLORS.highlight,
   },
+
   row: {
     flexDirection: "row",
     alignItems: "center",
   },
+
   tabButton: {
     flex: 1,
     flexDirection: "row",
@@ -369,14 +512,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     overflow: "hidden",
   },
+
   labelClip: {
     overflow: "hidden",
   },
+
   label: {
     fontWeight: "600",
     color: COLORS.active,
     includeFontPadding: false,
   },
+
   measure: {
     position: "absolute",
     left: -2000,
@@ -384,3 +530,5 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
 });
+
+export default memo(FloatingNav);
