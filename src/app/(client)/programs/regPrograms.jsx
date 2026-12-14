@@ -2,119 +2,217 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   Image,
   Linking,
-  Modal,
-  ScrollView,
+  Share,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { supabase } from "../../../../libs/supabase";
-import Timetable from "../../../components/counselor/programs/Timetable";
-import { totalDays } from "../../../components/counselor/programs/schedule";
-import useProgramSync from "../../../hooks/useProgramSync";
-import { styles } from "../../../styles/(client)/programs/regPrograms";
+import PosterModal from "../../../components/client/regPrograms/PosterModal";
+import ProgramSections from "../../../components/client/regPrograms/ProgramSections";
+import {
+  fmtDayShort,
+  fmtTimeOnly,
+  getSlots,
+} from "../../../components/counselor/programs/schedule";
+import useRegProgramSlice from "../../../hooks/useRegProgramSlice";
+import {
+  HERO_HEIGHT,
+  PALETTE,
+  styles,
+} from "../../../styles/(client)/programs/regPrograms";
 import { useAuth } from "../../_layout";
 
-export default function RejPrograms() {
+function formatAccessMode(locationType) {
+  if (!locationType) return "Session mode available";
+  return locationType
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export default function RegPrograms() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams();
   const { user } = useAuth();
 
-  const [program, setProgram] = useState(null);
-  const [moderators, setModerators] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const programId = params.programId || params.id;
+  const userId = user?.id || null;
+
+  const {
+    data: program,
+    error: programError,
+    loading: programLoading,
+    refresh: refreshProgram,
+  } = useRegProgramSlice(programId, userId, "program");
+
+  const {
+    data: participant,
+    error: participantError,
+    refresh: refreshParticipant,
+    patchSlice: patchParticipant,
+  } = useRegProgramSlice(programId, userId, "participant");
+
   const [submitting, setSubmitting] = useState(false);
-  const [isRegistered, setIsRegistered] = useState(false);
-  const [registeredReference, setRegisteredReference] = useState(null);
+  const [isSaved, setIsSaved] = useState(false);
+  const [posterModalVisible, setPosterModalVisible] = useState(false);
 
-  // Fallback manual M-Pesa modal state (kept if needed)
-  const [paymentModalVisible, setPaymentModalVisible] = useState(false);
-  const [mpesaRef, setMpesaRef] = useState("");
+  const scrollY = useRef(new Animated.Value(0)).current;
 
-  const programId = params.programId;
+  const isRegistered = Boolean(participant);
+  const isFree = !program?.is_paid;
 
-  useEffect(() => {
-    if (programId) {
-      fetchProgramDetails();
+  const scheduleOverview = useMemo(() => {
+    if (!program) return "";
+    const slots = getSlots(program);
+    if (slots.length > 0) {
+      const first = slots[0];
+      return `${fmtDayShort(first.start)} • ${fmtTimeOnly(first.start)} – ${fmtTimeOnly(first.end)}`;
     }
-  }, [programId, user?.id]);
+    if (!program.starts_at) return "Schedule TBA";
+    return new Date(program.starts_at).toLocaleString("en-US", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }, [program]);
 
-  const fetchProgramDetails = async (silent = false) => {
+  const priceLabel = useMemo(() => {
+    if (!program) return "";
+    return program.is_paid
+      ? `${program.currency || "KES"} ${program.amount}`
+      : "Free";
+  }, [program]);
+
+  const enrollmentSummary = useMemo(() => {
+    if (!program) return null;
+    const baseEnrolled = Number(program.enrolled_count ?? 0);
+    const capacity =
+      program.max_participants != null
+        ? Number(program.max_participants)
+        : program.spots_left != null
+          ? baseEnrolled + Number(program.spots_left)
+          : null;
+
+    if (capacity == null && baseEnrolled === 0) return null;
+
+    const displayedEnrolled = baseEnrolled;
+    const displayedSpots =
+      capacity != null ? Math.max(0, capacity - displayedEnrolled) : null;
+
+    return { displayedEnrolled, displayedSpots };
+  }, [program]);
+
+  const bottomBarHeight = 68 + Math.max(insets.bottom, 12);
+
+  const heroDimOpacity = scrollY.interpolate({
+    inputRange: [0, HERO_HEIGHT * 0.7],
+    outputRange: [0.15, 0.5],
+    extrapolate: "clamp",
+  });
+
+  const topBarBgColor = scrollY.interpolate({
+    inputRange: [HERO_HEIGHT * 0.35, HERO_HEIGHT * 0.75],
+    outputRange: ["rgba(251, 249, 246, 0)", "rgba(251, 249, 246, 0.96)"],
+    extrapolate: "clamp",
+  });
+
+  const topBarBorderOpacity = scrollY.interpolate({
+    inputRange: [HERO_HEIGHT * 0.45, HERO_HEIGHT * 0.75],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
+
+  const stickyAvatarOpacity = scrollY.interpolate({
+    inputRange: [HERO_HEIGHT * 0.35, HERO_HEIGHT * 0.75],
+    outputRange: [0, 1],
+    extrapolate: "clamp",
+  });
+
+  const stickyAvatarScale = scrollY.interpolate({
+    inputRange: [HERO_HEIGHT * 0.35, HERO_HEIGHT * 0.75],
+    outputRange: [0.75, 1],
+    extrapolate: "clamp",
+  });
+
+  const handleToggleSave = useCallback(() => {
+    setIsSaved((prev) => !prev);
+  }, []);
+
+  const handleShare = useCallback(async () => {
+    if (!program) return;
     try {
-      if (!silent) setLoading(true);
-
-      const { data: progData, error: progError } = await supabase
-        .from("programs")
-        .select("*")
-        .eq("id", programId)
-        .single();
-
-      if (progError) throw progError;
-      setProgram(progData);
-
-      const { data: modData } = await supabase
-        .from("program_moderators")
-        .select("*")
-        .eq("program_id", programId);
-
-      setModerators(modData || []);
-
-      if (user?.id) {
-        const { data: partData } = await supabase
-          .from("program_participants")
-          .select("id, mpesa_reference")
-          .eq("program_id", programId)
-          .eq("client_id", user.id)
-          .maybeSingle();
-
-        if (partData) {
-          setIsRegistered(true);
-          setRegisteredReference(partData.mpesa_reference || null);
-        }
-      }
-    } catch (err) {
-      console.error("Error loading program details:", err);
-      Alert.alert("Error", "Could not load program details.");
-    } finally {
-      setLoading(false);
+      await Share.share({
+        message: `${program.title} — ${scheduleOverview} (${priceLabel})`,
+      });
+    } catch {
+      // Ignore canceled share sheets
     }
-  };
+  }, [program, scheduleOverview, priceLabel]);
 
-  useProgramSync(user?.id, () => programId && fetchProgramDetails(true));
+  const handleOpenVenueOrLink = useCallback(() => {
+    const target = program?.location_details;
+    if (!target || !isRegistered) return;
+    if (
+      program?.location_type === "virtual" ||
+      /^https?:\/\//i.test(target.trim())
+    ) {
+      const formatted = /^https?:\/\//i.test(target.trim())
+        ? target.trim()
+        : `https://${target.trim()}`;
+      Linking.openURL(formatted).catch(() => {
+        Alert.alert("Error", "Unable to open the link on your device.");
+      });
+    }
+  }, [program, isRegistered]);
 
-  const handleFreeRegistration = async () => {
+  const handleFreeRegistration = useCallback(async () => {
+    if (!program?.id || !user?.id || submitting) return;
     try {
       setSubmitting(true);
-      const { error } = await supabase.from("program_participants").insert([
-        {
-          program_id: program.id,
-          client_id: user.id,
-          status: "registered",
-          mpesa_reference: null,
-        },
-      ]);
+      const { data, error } = await supabase
+        .from("program_participants")
+        .insert([
+          {
+            program_id: program.id,
+            client_id: user.id,
+            status: "registered",
+            mpesa_reference: null,
+          },
+        ])
+        .select("id, status, mpesa_reference, client_id, program_id")
+        .single();
 
       if (error) {
         if (error.code === "23505") {
+          await patchParticipant({
+            program_id: program.id,
+            client_id: user.id,
+            status: "registered",
+            mpesa_reference: null,
+          });
           Alert.alert("Notice", "You are already registered for this program.");
-          setIsRegistered(true);
           return;
         }
         throw error;
       }
 
-      setIsRegistered(true);
-      Alert.alert(
-        "Success",
-        "You have successfully registered! Access to the meeting location/link is now unlocked below.",
+      await patchParticipant(data);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => {},
       );
     } catch (err) {
       console.error("Registration failed:", err);
@@ -122,9 +220,9 @@ export default function RejPrograms() {
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [program?.id, user?.id, submitting, patchParticipant]);
 
-  const handlePaystackProgramCheckout = async () => {
+  const handlePaystackProgramCheckout = useCallback(async () => {
     if (submitting || !program?.id) return;
 
     try {
@@ -208,7 +306,7 @@ export default function RejPrograms() {
       for (let attempt = 0; attempt < 8; attempt++) {
         const { data: row, error: pollErr } = await supabase
           .from("program_participants")
-          .select("id, status, mpesa_reference")
+          .select("id, status, mpesa_reference, client_id, program_id")
           .eq("program_id", program.id)
           .eq("client_id", activeUser.id)
           .maybeSingle();
@@ -238,15 +336,15 @@ export default function RejPrograms() {
         return;
       }
 
-      setIsRegistered(true);
-      setRegisteredReference(
-        confirmedParticipant.mpesa_reference || checkout.reference || null,
-      );
+      await patchParticipant({
+        ...confirmedParticipant,
+        mpesa_reference:
+          confirmedParticipant.mpesa_reference || checkout.reference || null,
+      });
+
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => {},
       );
-
-      router.replace("/");
 
       Alert.alert(
         "Registered",
@@ -265,68 +363,62 @@ export default function RejPrograms() {
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [submitting, program?.id, patchParticipant]);
 
-  const handlePaidRegistrationSubmit = async () => {
-    const formattedRef = mpesaRef.trim().toUpperCase();
+  const handleRegisterPress = useCallback(() => {
+    if (!program || submitting || isRegistered) return;
 
-    if (!formattedRef) {
+    if (isFree) {
       Alert.alert(
-        "Validation",
-        "Please enter your M-Pesa transaction reference.",
+        "Confirm Registration",
+        `Register for "${program.title}" (Free)?`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Register", onPress: handleFreeRegistration },
+        ],
       );
       return;
     }
 
-    try {
-      setSubmitting(true);
+    Alert.alert(
+      "Complete Payment & Register",
+      `Pay ${priceLabel} to register and reveal the mode & location for "${program.title}"?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Pay & Register", onPress: handlePaystackProgramCheckout },
+      ],
+    );
+  }, [
+    program,
+    submitting,
+    isRegistered,
+    isFree,
+    priceLabel,
+    handleFreeRegistration,
+    handlePaystackProgramCheckout,
+  ]);
 
-      const { error } = await supabase.from("program_participants").insert([
-        {
-          program_id: program.id,
-          client_id: user.id,
-          status: "registered",
-          mpesa_reference: formattedRef,
-        },
-      ]);
-
-      if (error && error.code !== "23505") {
-        throw error;
-      }
-
-      setRegisteredReference(formattedRef);
-      setPaymentModalVisible(false);
-      setMpesaRef("");
-      setIsRegistered(true);
-
-      Alert.alert(
-        "Payment Submitted",
-        `Your registration and M-Pesa reference (${formattedRef}) have been recorded. You can now view the meeting details below.`,
-      );
-    } catch (err) {
-      console.error("Payment Submission Error:", err);
-      Alert.alert(
-        "Submission Error",
-        err.message || "Failed to process registration.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const openMeetingLink = (url) => {
-    if (!url) return;
-    const formattedUrl = url.startsWith("http") ? url : `https://${url}`;
-    Linking.openURL(formattedUrl).catch(() => {
-      Alert.alert("Error", "Unable to open the link on your device.");
-    });
-  };
-
-  if (loading) {
+  if (programLoading && !program) {
     return (
       <SafeAreaView style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#16A34A" />
+        <ActivityIndicator size="large" color={PALETTE.accent} />
         <Text style={styles.loadingText}>Loading event details...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (!program && programError) {
+    return (
+      <SafeAreaView style={styles.centerContainer}>
+        <Ionicons
+          name="alert-circle-outline"
+          size={48}
+          color={PALETTE.danger}
+        />
+        <Text style={styles.errorText}>{programError}</Text>
+        <TouchableOpacity style={styles.backButton} onPress={refreshProgram}>
+          <Text style={styles.backButtonText}>Retry</Text>
+        </TouchableOpacity>
       </SafeAreaView>
     );
   }
@@ -334,7 +426,11 @@ export default function RejPrograms() {
   if (!program) {
     return (
       <SafeAreaView style={styles.centerContainer}>
-        <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
+        <Ionicons
+          name="alert-circle-outline"
+          size={48}
+          color={PALETTE.danger}
+        />
         <Text style={styles.errorText}>Program not found.</Text>
         <TouchableOpacity
           style={styles.backButton}
@@ -346,349 +442,305 @@ export default function RejPrograms() {
     );
   }
 
-  return (
-    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
-      <View style={styles.navHeader}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          style={styles.iconCircle}
-        >
-          <Ionicons name="arrow-back" size={20} color="#1E2B28" />
-        </TouchableOpacity>
-        <Text style={styles.navTitle} numberOfLines={1}>
-          Program Details
-        </Text>
-        <View style={{ width: 36 }} />
-      </View>
+  const isLinkLocation =
+    program.location_type === "virtual" ||
+    /^https?:\/\//i.test((program.location_details || "").trim());
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+  return (
+    <View style={styles.screen}>
+      {/* Fixed Poster Background Layer - Full Poster, No Cropping */}
+      <View style={styles.fixedHeroLayer} pointerEvents="box-none">
         {program.poster_url ? (
-          <Image
-            source={{ uri: program.poster_url }}
-            style={styles.posterImage}
-            resizeMode="cover"
-          />
+          <TouchableOpacity
+            activeOpacity={0.95}
+            style={styles.fixedHeroTouchable}
+            onPress={() => setPosterModalVisible(true)}
+            accessibilityLabel="View poster fullscreen"
+          >
+            <Image
+              source={{ uri: program.poster_url }}
+              style={styles.fixedHeroImage}
+              resizeMode="contain"
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.fixedHeroDim, { opacity: heroDimOpacity }]}
+            />
+          </TouchableOpacity>
         ) : (
-          <View style={styles.posterPlaceholder}>
-            <Ionicons name="calendar-outline" size={48} color="#16A34A" />
+          <View style={styles.fixedHeroPlaceholder}>
+            <Ionicons
+              name="calendar-outline"
+              size={48}
+              color={PALETTE.accent}
+            />
             <Text style={styles.placeholderCategory}>{program.category}</Text>
           </View>
         )}
-
-        <View style={styles.card}>
-          <View style={styles.badgeRow}>
-            <View style={styles.categoryBadge}>
-              <Text style={styles.categoryBadgeText}>{program.category}</Text>
-            </View>
-            <View
-              style={[
-                styles.priceBadge,
-                program.is_paid ? styles.paidBadge : styles.freeBadge,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.priceBadgeText,
-                  program.is_paid ? styles.paidText : styles.freeText,
-                ]}
-              >
-                {program.is_paid
-                  ? `${program.currency} ${program.amount}`
-                  : "FREE"}
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.title}>{program.title}</Text>
-
-          <View style={styles.divider} />
-
-          <View style={styles.infoRow}>
-            <Ionicons name="time-outline" size={18} color="#16A34A" />
-            <Text style={styles.infoText}>
-              {new Date(program.starts_at).toLocaleString("en-US", {
-                weekday: "short",
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </Text>
-          </View>
-
-          {totalDays(program) > 1 && (
-            <>
-              <View style={styles.infoRow}>
-                <Ionicons name="layers-outline" size={18} color="#16A34A" />
-                <Text style={styles.infoText}>
-                  Runs for {totalDays(program)} days
-                </Text>
-              </View>
-              <Timetable program={program} accent="#16A34A" />
-            </>
-          )}
-
-          <View style={styles.locationContainer}>
-            <View style={styles.infoRow}>
-              <Ionicons
-                name={
-                  program.location_type === "virtual"
-                    ? "laptop-outline"
-                    : program.location_type === "phone"
-                      ? "call-outline"
-                      : "location-outline"
-                }
-                size={18}
-                color="#16A34A"
-              />
-              <Text style={styles.infoText}>
-                Mode:{" "}
-                <Text style={{ fontWeight: "700" }}>
-                  {program.location_type?.toUpperCase()}
-                </Text>
-              </Text>
-            </View>
-
-            {isRegistered ? (
-              <View style={styles.unlockedBox}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    marginBottom: 6,
-                  }}
-                >
-                  <Ionicons
-                    name="lock-open-outline"
-                    size={18}
-                    color="#15803D"
-                  />
-                  <Text style={styles.unlockedTitle}>
-                    Meeting Info & Link Unlocked
-                  </Text>
-                </View>
-
-                {program.location_type === "virtual" ||
-                program.location_details?.startsWith("http") ? (
-                  <TouchableOpacity
-                    style={styles.linkButton}
-                    onPress={() => openMeetingLink(program.location_details)}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons name="link-outline" size={16} color="#FFFFFF" />
-                    <Text style={styles.linkButtonText} numberOfLines={1}>
-                      {program.location_details}
-                    </Text>
-                  </TouchableOpacity>
-                ) : (
-                  <Text style={styles.unlockedDetailsText}>
-                    {program.location_details}
-                  </Text>
-                )}
-
-                {registeredReference && (
-                  <View
-                    style={{
-                      marginTop: 10,
-                      paddingTop: 8,
-                      borderTopWidth: 1,
-                      borderTopColor: "#DCFCE7",
-                      flexDirection: "row",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Ionicons
-                      name="receipt-outline"
-                      size={14}
-                      color="#15803D"
-                    />
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        color: "#166534",
-                        marginLeft: 6,
-                        fontWeight: "600",
-                      }}
-                    >
-                      Ref: {registeredReference}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            ) : (
-              <View style={styles.lockedBox}>
-                <Ionicons
-                  name="lock-closed-outline"
-                  size={20}
-                  color="#B45309"
-                />
-                <Text style={styles.lockedText}>
-                  {program.is_paid
-                    ? "Complete payment to unlock the meeting link & details."
-                    : "Register for free to unlock the meeting link & details."}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.divider} />
-
-          <Text style={styles.sectionHeader}>About This Program</Text>
-          <Text style={styles.description}>
-            {program.description || "No description provided."}
-          </Text>
-
-          {moderators.length > 0 && (
-            <>
-              <View style={styles.divider} />
-              <Text style={styles.sectionHeader}>Program Facilitators</Text>
-              {moderators.map((mod) => (
-                <View key={mod.id} style={styles.modCard}>
-                  <Ionicons
-                    name="person-circle-outline"
-                    size={28}
-                    color="#1E2B28"
-                  />
-                  <View style={styles.modInfo}>
-                    <Text style={styles.modName}>{mod.full_name}</Text>
-                    <Text style={styles.modContact}>{mod.email}</Text>
-                  </View>
-                </View>
-              ))}
-            </>
-          )}
-        </View>
-      </ScrollView>
-
-      <View style={styles.footerContainer}>
-        {isRegistered ? (
-          <View style={styles.registeredBanner}>
-            <Ionicons name="checkmark-circle" size={20} color="#15803D" />
-            <Text style={styles.registeredText}>
-              You are registered for this event
-            </Text>
-          </View>
-        ) : program.is_paid ? (
-          <TouchableOpacity
-            style={styles.payButton}
-            activeOpacity={0.8}
-            onPress={handlePaystackProgramCheckout}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <>
-                <Ionicons name="card-outline" size={20} color="#FFFFFF" />
-                <Text style={styles.payButtonText}>
-                  Pay {program.currency} {program.amount} & Register
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={styles.registerButton}
-            activeOpacity={0.8}
-            onPress={handleFreeRegistration}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <>
-                <Text style={styles.registerButtonText}>
-                  Register Now (Free)
-                </Text>
-                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-              </>
-            )}
-          </TouchableOpacity>
-        )}
       </View>
 
-      <Modal
-        visible={paymentModalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setPaymentModalVisible(false)}
+      {/* Top Navigation Bar with Warm Fade-In Backdrop */}
+      <Animated.View
+        style={[
+          styles.topBar,
+          {
+            paddingTop: Math.max(insets.top, 14) + 6,
+            backgroundColor: topBarBgColor,
+            borderBottomColor: PALETTE.border,
+            borderBottomWidth: topBarBorderOpacity.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, 1],
+            }),
+          },
+        ]}
+        pointerEvents="box-none"
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>M-Pesa Payment</Text>
-              <TouchableOpacity onPress={() => setPaymentModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#1E2B28" />
+        <View style={styles.topLeftGroup}>
+          <TouchableOpacity
+            style={styles.circleIconBtn}
+            onPress={() => router.back()}
+            activeOpacity={0.8}
+            accessibilityLabel="Go back"
+          >
+            <Ionicons
+              name="chevron-back"
+              size={20}
+              color={PALETTE.textPrimary}
+            />
+          </TouchableOpacity>
+
+          {Boolean(program.poster_url) && (
+            <Animated.View
+              style={[
+                styles.stickyMiniPosterWrap,
+                {
+                  opacity: stickyAvatarOpacity,
+                  transform: [{ scale: stickyAvatarScale }],
+                },
+              ]}
+            >
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setPosterModalVisible(true)}
+                accessibilityLabel="Open poster fullscreen"
+              >
+                <Image
+                  source={{ uri: program.poster_url }}
+                  style={styles.stickyMiniPosterImage}
+                  resizeMode="cover"
+                />
+              </TouchableOpacity>
+            </Animated.View>
+          )}
+        </View>
+
+        <View style={styles.topActionsRight}>
+          <TouchableOpacity
+            style={styles.circleIconBtn}
+            onPress={handleToggleSave}
+            activeOpacity={0.8}
+            accessibilityLabel="Save program"
+          >
+            <Ionicons
+              name={isSaved ? "heart" : "heart-outline"}
+              size={19}
+              color={isSaved ? PALETTE.danger : PALETTE.textPrimary}
+            />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.circleIconBtn}
+            onPress={handleShare}
+            activeOpacity={0.8}
+            accessibilityLabel="Share program"
+          >
+            <Ionicons
+              name="share-social-outline"
+              size={19}
+              color={PALETTE.textPrimary}
+            />
+          </TouchableOpacity>
+        </View>
+      </Animated.View>
+
+      {/* Scrolling Content Sheet Rising Over Fixed Poster */}
+      <Animated.ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={{ paddingBottom: bottomBarHeight + 24 }}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+          { useNativeDriver: false },
+        )}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          style={styles.heroSpacer}
+          onPress={() => program.poster_url && setPosterModalVisible(true)}
+          accessibilityLabel="View poster fullscreen"
+        />
+
+        <View style={styles.sheetContainer}>
+          <View style={styles.categoryPill}>
+            <Text style={styles.categoryPillText}>{program.category}</Text>
+          </View>
+
+          <Text style={styles.programTitle}>{program.title}</Text>
+
+          {/* Independent Participant Slice Error Flag */}
+          {participantError && !isRegistered && (
+            <View style={styles.sliceErrorBox}>
+              <View style={styles.sliceErrorLeft}>
+                <Ionicons
+                  name="warning-outline"
+                  size={18}
+                  color={PALETTE.danger}
+                />
+                <Text style={styles.sliceErrorText}>
+                  Registration status check failed: {participantError}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={refreshParticipant}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.readMoreLink}>Retry</Text>
               </TouchableOpacity>
             </View>
+          )}
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.modalSubText}>
-                Scan the QR code using your M-Pesa App or use Paybill details
-                below.
-              </Text>
-
-              <View style={styles.qrContainer}>
-                <Image
-                  source={{
-                    uri: `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=PAYBILL:522522|ACC:1343210186|AMT:${program.amount}`,
-                  }}
-                  style={styles.qrImage}
-                />
-                <Text style={styles.qrCaption}>Scan with M-Pesa App</Text>
-              </View>
-
-              <View style={styles.paybillBox}>
-                <Text style={styles.paybillLabel}>
-                  Paybill Number:{" "}
-                  <Text style={styles.paybillValue}>522522</Text>
-                </Text>
-                <Text style={styles.paybillLabel}>
-                  Account No:{" "}
-                  <Text style={styles.paybillValue}>1343210186</Text>
-                </Text>
-                <Text style={styles.paybillLabel}>
-                  Amount:{" "}
-                  <Text style={styles.paybillValue}>
-                    {program.currency} {program.amount}
-                  </Text>
-                </Text>
-              </View>
-
-              <Text style={styles.inputLabel}>
-                M-Pesa Transaction Reference
-              </Text>
-              <TextInput
-                style={styles.textInput}
-                placeholder="e.g. QX789KL012"
-                placeholderTextColor="#94A3B8"
-                value={mpesaRef}
-                onChangeText={setMpesaRef}
-                autoCapitalize="characters"
+          {/* Schedule, Mode & Location/Link with Opaque Masks */}
+          <View style={styles.metaList}>
+            <View style={styles.metaRow}>
+              <Ionicons
+                name="calendar-outline"
+                size={17}
+                color={PALETTE.accent}
               />
+              <Text style={styles.metaText}>{scheduleOverview}</Text>
+            </View>
 
-              <TouchableOpacity
-                style={styles.confirmPayButton}
-                activeOpacity={0.8}
-                onPress={handlePaidRegistrationSubmit}
-                disabled={submitting}
-              >
-                {submitting ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.confirmPayText}>
-                    Confirm Payment & Register
-                  </Text>
+            <View style={styles.metaRow}>
+              <Ionicons
+                name="layers-outline"
+                size={17}
+                color={PALETTE.accent}
+              />
+              <View style={styles.metaValueWrap}>
+                <Text
+                  style={[styles.metaText, { opacity: isRegistered ? 1 : 0 }]}
+                  numberOfLines={1}
+                >
+                  {formatAccessMode(program.location_type)}
+                </Text>
+                {!isRegistered && (
+                  <View style={styles.opaqueMaskCover}>
+                    <Text style={styles.opaqueMaskLabel}>
+                      Mode hidden until registered
+                    </Text>
+                  </View>
                 )}
-              </TouchableOpacity>
-            </ScrollView>
+              </View>
+            </View>
+
+            <View style={styles.metaRow}>
+              <Ionicons
+                name="location-outline"
+                size={17}
+                color={PALETTE.accent}
+              />
+              <View style={styles.metaValueWrap}>
+                <Text
+                  onPress={isLinkLocation ? handleOpenVenueOrLink : undefined}
+                  style={[
+                    styles.metaText,
+                    isLinkLocation && styles.metaLinkText,
+                    { opacity: isRegistered ? 1 : 0 },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {program.location_details ||
+                    "Details provided upon registration"}
+                </Text>
+                {!isRegistered && (
+                  <View style={styles.opaqueMaskCover}>
+                    <Text style={styles.opaqueMaskLabel}>
+                      Location & link hidden until registered
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </View>
+          </View>
+
+          {/* Enrollment & Spots Count */}
+          {enrollmentSummary && (
+            <View style={styles.enrollmentRow}>
+              <Text style={styles.enrollmentSummary}>
+                <Text style={styles.enrollmentHighlight}>
+                  {enrollmentSummary.displayedEnrolled} Enrolled
+                </Text>
+                {enrollmentSummary.displayedSpots != null
+                  ? ` • ${enrollmentSummary.displayedSpots} Spots Left`
+                  : ""}
+              </Text>
+            </View>
+          )}
+
+          <ProgramSections programId={programId} userId={userId} />
+        </View>
+      </Animated.ScrollView>
+
+      {/* Bottom Registration / Payment Bar */}
+      <View
+        style={[
+          styles.bottomBar,
+          { paddingBottom: Math.max(insets.bottom, 12) },
+        ]}
+      >
+        <View style={styles.priceCol}>
+          <Text style={styles.priceCaption}>
+            {isFree ? "Access" : "Payment"}
+          </Text>
+          <View style={styles.priceRow}>
+            <Text style={styles.priceValue}>{priceLabel}</Text>
           </View>
         </View>
-      </Modal>
-    </SafeAreaView>
+
+        <TouchableOpacity
+          style={[styles.ctaButton, isRegistered && styles.ctaButtonRegistered]}
+          onPress={handleRegisterPress}
+          disabled={submitting || isRegistered}
+          activeOpacity={0.85}
+        >
+          {submitting ? (
+            <ActivityIndicator
+              color={isRegistered ? PALETTE.accent : PALETTE.white}
+            />
+          ) : (
+            <Text
+              style={[
+                styles.ctaButtonText,
+                isRegistered && styles.ctaButtonTextRegistered,
+              ]}
+            >
+              {isRegistered
+                ? "Registered"
+                : isFree
+                  ? "Register Free"
+                  : "Pay & Register"}
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      <PosterModal
+        visible={posterModalVisible}
+        onClose={() => setPosterModalVisible(false)}
+        programId={programId}
+        userId={userId}
+      />
+    </View>
   );
 }

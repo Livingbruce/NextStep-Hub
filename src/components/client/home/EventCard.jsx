@@ -89,6 +89,37 @@ const LOCATION = {
   },
 };
 
+function getSessionAvailability(program, nowMs) {
+  const startMs = program?.starts_at
+    ? new Date(program.starts_at).getTime()
+    : NaN;
+  const isBeforeStartTime = !Number.isNaN(startMs) && startMs > nowMs;
+
+  const isInAppSession =
+    program?.location_type === "in_app_video" ||
+    program?.location_type === "in_app_audio";
+
+  const isStarted =
+    program?.call_status === "live" || program?.call_status === "active";
+
+  // For in-app sessions, require both reaching start time and host starting the session
+  const isJoinBlocked = isInAppSession
+    ? isBeforeStartTime || !isStarted
+    : isBeforeStartTime;
+
+  let blockedLabel = null;
+  if (isBeforeStartTime) {
+    blockedLabel = "Not time yet";
+  } else if (isInAppSession && !isStarted) {
+    blockedLabel = "Not started";
+  }
+
+  return {
+    isJoinBlocked,
+    blockedLabel,
+  };
+}
+
 function getProgramDaysCount(program) {
   if (!program) return 1;
   if (typeof program.total_days === "number" && program.total_days > 0) {
@@ -177,6 +208,7 @@ function SingleEventCard({
 }) {
   const { width } = useWindowDimensions();
   const [imgError, setImgError] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const isCompact = width < 375;
   const cardHeight = isCompact ? 182 : 192;
@@ -190,19 +222,27 @@ function SingleEventCard({
     transform: [{ scale: press.get() }],
   }));
 
+  useEffect(() => {
+    if (!registered) return;
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [registered]);
+
   const fee = program.is_paid
     ? `${program.currency || "KES"} ${Number(program.amount || 0).toLocaleString()}`
     : "Free";
 
-  const isInAppVideo = program.location_type === "in_app_video";
-  const isLive = program.call_status === "live";
-  const isWaitingForHost = Boolean(registered && isInAppVideo && !isLive);
+  const { isJoinBlocked, blockedLabel } = getSessionAvailability(
+    program,
+    nowMs,
+  );
+  const isButtonDisabled = Boolean(registered && isJoinBlocked);
 
   const actionLabel = registered
-    ? isInAppVideo
-      ? isLive
-        ? "Join session"
-        : "Waiting for host"
+    ? isJoinBlocked
+      ? blockedLabel
       : loc.action
     : "Register Now";
 
@@ -220,7 +260,7 @@ function SingleEventCard({
   const hasPosterUri = Boolean(program.poster_url) && !imgError;
 
   const handleCtaPress = () => {
-    if (isWaitingForHost) return;
+    if (isButtonDisabled) return;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 
@@ -368,12 +408,13 @@ function SingleEventCard({
             <TouchableOpacity
               style={[
                 styles.actionBtn,
-                isWaitingForHost && styles.actionBtnDisabled,
+                isButtonDisabled && styles.actionBtnDisabled,
               ]}
               onPress={handleCtaPress}
-              disabled={isWaitingForHost}
+              disabled={isButtonDisabled}
               activeOpacity={0.85}
               accessibilityRole="button"
+              accessibilityState={{ disabled: isButtonDisabled }}
             >
               <Text style={styles.actionBtnText} numberOfLines={1}>
                 {actionLabel}
@@ -381,7 +422,7 @@ function SingleEventCard({
               <Ionicons
                 name={
                   registered
-                    ? isWaitingForHost
+                    ? isButtonDisabled
                       ? "time-outline"
                       : loc.actionIcon
                     : "arrow-forward"
@@ -513,10 +554,33 @@ export default function EventCard({
       return;
     }
 
-    const { id, title, location_type, location_details, call_status } = item;
+    const {
+      id,
+      title,
+      starts_at,
+      location_type,
+      location_details,
+      call_status,
+    } = item;
+    const { isJoinBlocked, blockedLabel } = getSessionAvailability(
+      item,
+      Date.now(),
+    );
+
+    if (isJoinBlocked) {
+      Alert.alert(
+        blockedLabel === "Not time yet"
+          ? "Session not due yet"
+          : "Session not started",
+        blockedLabel === "Not time yet" && starts_at
+          ? `This session is scheduled for ${formatDateLabel(starts_at)} at ${formatClockTime(starts_at)}.`
+          : "The host has not started this session yet. Please wait until it goes live.",
+      );
+      return;
+    }
 
     if (location_type === "in_app_video" || location_type === "in_app_audio") {
-      if (call_status !== "live") {
+      if (call_status !== "live" && call_status !== "active") {
         Alert.alert(
           "Session not started",
           "The host has not started this session yet. Please wait until it goes live.",
