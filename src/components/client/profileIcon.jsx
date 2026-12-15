@@ -10,8 +10,14 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { supabase } from "../../../libs/supabase";
-import * as widgetCache from "../../../libs/widgetCache";
+import {
+  clearDashboardStorage,
+  DASHBOARD_SCOPES,
+  getCachedSliceSync,
+  readCachedSliceAsync,
+  subscribeDashboardScope,
+  syncProfileSlice,
+} from "../../../libs/dashboardSync";
 import { useAuth } from "../../app/_layout";
 import Skeleton from "./home/Skeleton";
 
@@ -26,25 +32,6 @@ const PALETTE = {
   dangerSoft: "#FEF2F2",
 };
 
-const CACHE_SCOPE = "profile_icon";
-
-const getMem =
-  typeof widgetCache.getMemoryCache === "function"
-    ? widgetCache.getMemoryCache
-    : () => null;
-const readCache =
-  typeof widgetCache.readWidgetCache === "function"
-    ? widgetCache.readWidgetCache
-    : async () => null;
-const writeCache =
-  typeof widgetCache.writeWidgetCache === "function"
-    ? widgetCache.writeWidgetCache
-    : async () => {};
-const clearAllCaches =
-  typeof widgetCache.clearAllWidgetCaches === "function"
-    ? widgetCache.clearAllWidgetCaches
-    : null;
-
 function getTimeGreeting(date = new Date()) {
   const hour = date.getHours();
   if (hour < 12) return "Good morning,";
@@ -52,23 +39,9 @@ function getTimeGreeting(date = new Date()) {
   return "Good evening,";
 }
 
-function formatFirstAndLastName(profile, fallbackName = "Client") {
-  const first = (profile?.first_name || "").trim();
-  const last = (profile?.surname || "").trim();
-
-  if (first && last) {
-    return `${first} ${last}`;
-  }
-
-  const raw = (
-    first ||
-    last ||
-    profile?.full_name ||
-    fallbackName ||
-    ""
-  ).trim();
+function formatFirstAndLastName(fallbackName = "Client") {
+  const raw = String(fallbackName || "").trim();
   const parts = raw.split(/\s+/).filter(Boolean);
-
   if (parts.length >= 2) {
     return `${parts[0]} ${parts[parts.length - 1]}`;
   }
@@ -114,15 +87,24 @@ export default function ProfileIcon({
 }) {
   const { user, logout } = useAuth();
   const effectiveUid = userId || user?.id || null;
-  const initialMem = getMem(CACHE_SCOPE, effectiveUid);
+  const fallbackDisplay = formatFirstAndLastName(fallbackName);
+  const initialSlice = getCachedSliceSync(
+    DASHBOARD_SCOPES.PROFILE,
+    effectiveUid,
+    { displayName: fallbackDisplay, avatarUrl: null },
+  );
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [imgError, setImgError] = useState(false);
-  const [loading, setLoading] = useState(!initialMem);
-  const [displayName, setDisplayName] = useState(
-    initialMem?.displayName || formatFirstAndLastName(null, fallbackName),
+  const [loading, setLoading] = useState(
+    Boolean(effectiveUid && !initialSlice.data?.displayName),
   );
-  const [avatarUrl, setAvatarUrl] = useState(initialMem?.avatarUrl || null);
+  const [displayName, setDisplayName] = useState(
+    initialSlice.data?.displayName || fallbackDisplay,
+  );
+  const [avatarUrl, setAvatarUrl] = useState(
+    initialSlice.data?.avatarUrl || null,
+  );
 
   const greeting = useMemo(() => getTimeGreeting(), []);
   const initials = useMemo(
@@ -132,68 +114,40 @@ export default function ProfileIcon({
 
   const loadUserProfile = useCallback(async () => {
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      const activeUserId = userId || user?.id || session?.user?.id || null;
-      if (!activeUserId) {
-        setDisplayName(formatFirstAndLastName(null, fallbackName));
+      if (!effectiveUid) {
+        setDisplayName(fallbackDisplay);
         setAvatarUrl(null);
         setLoading(false);
         return;
       }
 
-      const cached = await readCache(CACHE_SCOPE, activeUserId);
-      if (cached) {
-        setDisplayName(
-          cached.displayName || formatFirstAndLastName(null, fallbackName),
-        );
-        setAvatarUrl(cached.avatarUrl || null);
+      const cached = await readCachedSliceAsync(
+        DASHBOARD_SCOPES.PROFILE,
+        effectiveUid,
+        { displayName: fallbackDisplay, avatarUrl: null },
+      );
+
+      if (cached.data) {
+        setDisplayName(cached.data.displayName || fallbackDisplay);
+        setAvatarUrl(cached.data.avatarUrl || null);
         setLoading(false);
       } else {
         setLoading(true);
       }
 
-      if (!session?.access_token) {
-        setLoading(false);
-        return;
+      const result = await syncProfileSlice(effectiveUid, fallbackName);
+      if (result?.data) {
+        setDisplayName(result.data.displayName || fallbackDisplay);
+        setAvatarUrl(result.data.avatarUrl || null);
+        setImgError(false);
       }
-
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("first_name, surname, full_name, avatar_url")
-        .eq("id", activeUserId)
-        .maybeSingle();
-
-      if (error || !data) {
-        const fallback = formatFirstAndLastName(null, fallbackName);
-        setDisplayName(fallback);
-        setAvatarUrl(null);
-        await writeCache(CACHE_SCOPE, activeUserId, {
-          displayName: fallback,
-          avatarUrl: null,
-        });
-        return;
-      }
-
-      const nextName = formatFirstAndLastName(data, fallbackName);
-      const nextAvatar = data.avatar_url || null;
-
-      setDisplayName(nextName);
-      setAvatarUrl(nextAvatar);
-      await writeCache(CACHE_SCOPE, activeUserId, {
-        displayName: nextName,
-        avatarUrl: nextAvatar,
-      });
-      setImgError(false);
     } catch {
-      setDisplayName(formatFirstAndLastName(null, fallbackName));
+      setDisplayName(fallbackDisplay);
       setAvatarUrl(null);
     } finally {
       setLoading(false);
     }
-  }, [userId, user?.id, fallbackName]);
+  }, [effectiveUid, fallbackName, fallbackDisplay]);
 
   useEffect(() => {
     loadUserProfile();
@@ -205,7 +159,20 @@ export default function ProfileIcon({
     }, [loadUserProfile]),
   );
 
-  if (loading && !initialMem) {
+  useEffect(() => {
+    if (!effectiveUid) return;
+    return subscribeDashboardScope(DASHBOARD_SCOPES.PROFILE, (payload) => {
+      if (payload.userId && payload.userId !== effectiveUid) return;
+      if (payload.data) {
+        setDisplayName(payload.data.displayName || fallbackDisplay);
+        setAvatarUrl(payload.data.avatarUrl || null);
+        setImgError(false);
+      }
+      setLoading(false);
+    });
+  }, [effectiveUid, fallbackDisplay]);
+
+  if (loading && !initialSlice.data?.displayName) {
     return <ProfileIconSkeleton />;
   }
 
@@ -220,16 +187,8 @@ export default function ProfileIcon({
   const handleLogout = async () => {
     setMenuOpen(false);
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const targetUid = userId || user?.id || session?.user?.id || null;
-
-      if (clearAllCaches) {
-        await clearAllCaches(targetUid);
-      }
-
-      setDisplayName(formatFirstAndLastName(null, fallbackName));
+      await clearDashboardStorage(effectiveUid);
+      setDisplayName(fallbackDisplay);
       setAvatarUrl(null);
 
       if (typeof onLogoutPress === "function") {

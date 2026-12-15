@@ -15,12 +15,13 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
-import { supabase } from "../../../../libs/supabase";
 import {
-  getMemoryCache,
-  readWidgetCache,
-  writeWidgetCache,
-} from "../../../../libs/widgetCache";
+  DASHBOARD_SCOPES,
+  getCachedSliceSync,
+  readCachedSliceAsync,
+  subscribeDashboardScope,
+  syncSessionSlice,
+} from "../../../../libs/dashboardSync";
 import Skeleton from "./Skeleton";
 
 const PALETTE = {
@@ -34,90 +35,6 @@ const PALETTE = {
   border: "#E6E2DA",
   disabledBg: "#CBD5E1",
 };
-
-const CACHE_SCOPE = "session_card";
-
-const ACTIVE_STATUSES = [
-  "pending_payment",
-  "scheduled",
-  "rescheduled",
-  "rescheduled_requested",
-];
-
-function formatSessionDate(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function formatSessionTime(startIso, endIso) {
-  const s = startIso ? new Date(startIso) : null;
-  const e = endIso ? new Date(endIso) : null;
-  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
-  const startStr =
-    s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
-  const endStr =
-    e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
-  if (startStr && endStr) return `${startStr} - ${endStr}`;
-  return startStr;
-}
-
-function formatReason(apt) {
-  const list = Array.isArray(apt?.reasons)
-    ? apt.reasons.filter((r) => r && r !== "Other")
-    : [];
-  if (apt?.other_reason?.trim()) {
-    list.push(apt.other_reason.trim());
-  }
-  if (list.length > 0) return list.join(", ");
-  if (apt?.session_goals?.trim()) return apt.session_goals.trim();
-  return "1-on-1 Guidance & Counseling";
-}
-
-function getCounselorFirstName(profile) {
-  const rawFirst = (profile?.first_name || "").trim();
-  if (rawFirst) {
-    const cleaned = rawFirst.replace(
-      /^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i,
-      "",
-    );
-    return cleaned.split(/\s+/)[0] || rawFirst;
-  }
-  const rawFull = (profile?.full_name || "")
-    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
-    .trim();
-  return rawFull.split(/\s+/)[0] || "Counselor";
-}
-
-function getCounselorInitials(profile) {
-  const first = (profile?.first_name || "")
-    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
-    .trim();
-  const last = (profile?.surname || "").trim();
-
-  if (first && last) {
-    return `${first[0]}${last[0]}`.toUpperCase();
-  }
-
-  const parts = (profile?.full_name || "")
-    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  }
-  if (parts.length === 1) {
-    return parts[0][0].toUpperCase();
-  }
-  return "C";
-}
 
 function truncateWithDots(text, maxChars) {
   const str = String(text || "").trim();
@@ -192,10 +109,16 @@ export default function SessionCard({
   animatedStyle,
 }) {
   const { width } = useWindowDimensions();
-  const initialMem = getMemoryCache(CACHE_SCOPE, userId);
+  const initialSlice = getCachedSliceSync(
+    DASHBOARD_SCOPES.SESSION,
+    userId,
+    null,
+  );
 
-  const [cardData, setCardData] = useState(initialMem);
-  const [loading, setLoading] = useState(!initialMem && !session);
+  const [cardData, setCardData] = useState(initialSlice.data);
+  const [loading, setLoading] = useState(
+    Boolean(userId && !initialSlice.data && !session),
+  );
   const [avatarError, setAvatarError] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -217,105 +140,26 @@ export default function SessionCard({
 
   const loadSession = useCallback(async () => {
     try {
-      const {
-        data: { session: authSession },
-        error: authError,
-      } = await supabase.auth.getSession();
-
-      const activeUid = userId || authSession?.user?.id || null;
-      if (authError || !authSession?.access_token || !activeUid) {
+      if (!userId) {
         setCardData(null);
         setLoading(false);
         return;
       }
 
-      const cached = await readWidgetCache(CACHE_SCOPE, activeUid);
-      if (cached) {
-        setCardData(cached);
+      const cached = await readCachedSliceAsync(
+        DASHBOARD_SCOPES.SESSION,
+        userId,
+        null,
+      );
+      if (cached.data !== undefined) {
+        setCardData(cached.data);
         setLoading(false);
       } else {
         setLoading(true);
       }
 
-      const { data: apt, error: aptError } = await supabase
-        .from("appointments")
-        .select(
-          `
-          id,
-          counselor_id,
-          scheduled_start_time,
-          scheduled_end_time,
-          status,
-          counseling_type,
-          session_mode,
-          session_link,
-          reasons,
-          other_reason,
-          session_goals
-        `,
-        )
-        .eq("client_id", activeUid)
-        .in("status", ACTIVE_STATUSES)
-        .order("scheduled_start_time", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-
-      if (aptError) {
-        console.error("SessionCard load error:", aptError);
-        return;
-      }
-
-      if (!apt) {
-        setCardData(null);
-        await writeWidgetCache(CACHE_SCOPE, activeUid, null);
-        return;
-      }
-
-      let counselorProfile = null;
-      if (apt.counselor_id) {
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("id, first_name, surname, full_name, avatar_url")
-          .eq("id", apt.counselor_id)
-          .maybeSingle();
-        counselorProfile = prof || null;
-      }
-
-      const isPhone = apt.session_mode === "phone";
-      const firstNameOnly = getCounselorFirstName(counselorProfile);
-      const initials = getCounselorInitials(counselorProfile);
-
-      const nextCard = {
-        id: apt.id,
-        appointmentId: String(apt.id || ""),
-        counselorId: apt.counselor_id || null,
-        counselorFirstName: firstNameOnly,
-        counselorFullName:
-          counselorProfile?.full_name ||
-          [counselorProfile?.first_name, counselorProfile?.surname]
-            .filter(Boolean)
-            .join(" ") ||
-          firstNameOnly,
-        counselorAvatar: counselorProfile?.avatar_url || null,
-        initials,
-        startTime: apt.scheduled_start_time || null,
-        endTime: apt.scheduled_end_time || null,
-        date: formatSessionDate(apt.scheduled_start_time),
-        time: formatSessionTime(
-          apt.scheduled_start_time,
-          apt.scheduled_end_time,
-        ),
-        means: isPhone ? "Phone Call" : "Virtual Video Call",
-        isVirtual: !isPhone,
-        reason: formatReason(apt),
-        type: apt.counseling_type,
-        mode: apt.session_mode,
-        status: apt.status,
-        link: apt.session_link,
-      };
-
-      setCardData(nextCard);
-      await writeWidgetCache(CACHE_SCOPE, activeUid, nextCard);
+      const result = await syncSessionSlice(userId);
+      setCardData(result?.data ?? null);
       setNowMs(Date.now());
       setAvatarError(false);
     } catch (err) {
@@ -334,6 +178,17 @@ export default function SessionCard({
       loadSession();
     }, [loadSession]),
   );
+
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeDashboardScope(DASHBOARD_SCOPES.SESSION, (payload) => {
+      if (payload.userId && payload.userId !== userId) return;
+      setCardData(payload.data ?? null);
+      setNowMs(Date.now());
+      setAvatarError(false);
+      setLoading(false);
+    });
+  }, [userId]);
 
   const activeData = cardData ?? session;
 

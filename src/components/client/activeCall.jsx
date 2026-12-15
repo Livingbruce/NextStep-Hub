@@ -12,12 +12,13 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { supabase } from "../../../libs/supabase";
 import {
-  getMemoryCache,
-  readWidgetCache,
-  writeWidgetCache,
-} from "../../../libs/widgetCache";
+  DASHBOARD_SCOPES,
+  getCachedSliceSync,
+  readCachedSliceAsync,
+  subscribeDashboardScope,
+  syncActiveCallsSlice,
+} from "../../../libs/dashboardSync";
 import useJoinSession from "../call/useJoinSession";
 import Skeleton from "./home/Skeleton";
 
@@ -31,48 +32,6 @@ const PALETTE = {
   border: "#E6E2DA",
   white: "#FFFFFF",
 };
-
-const CACHE_SCOPE = "active_call";
-
-function formatTimeRange(startIso, endIso) {
-  const s = startIso ? new Date(startIso) : null;
-  const e = endIso ? new Date(endIso) : null;
-  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
-  const startStr =
-    s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
-  const endStr =
-    e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
-  if (startStr && endStr) return `${startStr} – ${endStr}`;
-  return startStr || "Live now";
-}
-
-function isAppointmentOngoing(apt, nowMs) {
-  if (!apt) return false;
-  if (!["scheduled", "rescheduled"].includes(String(apt.status || ""))) {
-    return false;
-  }
-  const startMs = apt.scheduled_start_time
-    ? new Date(apt.scheduled_start_time).getTime()
-    : NaN;
-  if (Number.isNaN(startMs) || nowMs < startMs) return false;
-
-  if (apt.scheduled_end_time) {
-    const endMs = new Date(apt.scheduled_end_time).getTime();
-    if (!Number.isNaN(endMs) && nowMs > endMs) return false;
-  }
-
-  return true;
-}
-
-function formatHostName(profile) {
-  if (!profile) return "Counselor";
-  if (profile.full_name?.trim()) return profile.full_name.trim();
-  const joined = [profile.first_name, profile.surname]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-  return joined || "Counselor";
-}
 
 function ActiveCallSkeleton() {
   return (
@@ -100,169 +59,42 @@ export default function ActiveCall({
   const maxCardHeight = Math.round(height * 0.76);
   const joinInApp = useJoinSession();
 
-  const initialMem = getMemoryCache(CACHE_SCOPE, userId);
-  const [calls, setCalls] = useState(initialMem || []);
-  const [loading, setLoading] = useState(!initialMem);
+  const initialSlice = getCachedSliceSync(
+    DASHBOARD_SCOPES.ACTIVE_CALL,
+    userId,
+    [],
+  );
+  const [calls, setCalls] = useState(
+    Array.isArray(initialSlice.data) ? initialSlice.data : [],
+  );
+  const [loading, setLoading] = useState(
+    Boolean(userId && !Array.isArray(initialSlice.data)),
+  );
 
   const loadOngoingCalls = useCallback(async () => {
     try {
-      const {
-        data: { session },
-        error: authError,
-      } = await supabase.auth.getSession();
-
-      const activeUid = userId || session?.user?.id || null;
-      if (authError || !session?.access_token || !activeUid) {
+      if (!userId) {
         setCalls([]);
         setLoading(false);
         return;
       }
 
-      const cached = await readWidgetCache(CACHE_SCOPE, activeUid);
-      if (Array.isArray(cached)) {
-        setCalls(cached);
+      const cached = await readCachedSliceAsync(
+        DASHBOARD_SCOPES.ACTIVE_CALL,
+        userId,
+        [],
+      );
+      if (Array.isArray(cached.data)) {
+        setCalls(cached.data);
         setLoading(false);
       } else {
         setLoading(true);
       }
 
-      const nowMs = Date.now();
-      const ongoingItems = [];
-
-      const { data: aptRows, error: aptError } = await supabase
-        .from("appointments")
-        .select(
-          `
-          id,
-          counselor_id,
-          scheduled_start_time,
-          scheduled_end_time,
-          status,
-          counseling_type,
-          session_mode,
-          session_link,
-          reasons,
-          other_reason,
-          session_goals
-        `,
-        )
-        .eq("client_id", activeUid)
-        .in("status", ["scheduled", "rescheduled"])
-        .order("scheduled_start_time", { ascending: true });
-
-      if (!aptError && Array.isArray(aptRows)) {
-        const liveApts = aptRows.filter((apt) =>
-          isAppointmentOngoing(apt, nowMs),
-        );
-
-        const counselorIds = [
-          ...new Set(liveApts.map((a) => a.counselor_id).filter(Boolean)),
-        ];
-
-        let counselorMap = {};
-        if (counselorIds.length > 0) {
-          const { data: counselors } = await supabase
-            .from("profiles")
-            .select("id, first_name, surname, full_name")
-            .in("id", counselorIds);
-
-          if (Array.isArray(counselors)) {
-            counselorMap = Object.fromEntries(
-              counselors.map((c) => [c.id, formatHostName(c)]),
-            );
-          }
-        }
-
-        for (const apt of liveApts) {
-          const isPhone = apt.session_mode === "phone";
-          const hostName = counselorMap[apt.counselor_id] || "Counselor";
-          const reasonsList = Array.isArray(apt.reasons)
-            ? apt.reasons.filter((r) => r && r !== "Other")
-            : [];
-          const topic =
-            (reasonsList.length > 0 && reasonsList.join(", ")) ||
-            apt.other_reason?.trim() ||
-            apt.session_goals?.trim() ||
-            `Session with ${hostName}`;
-
-          ongoingItems.push({
-            id: `session-${apt.id}`,
-            rawId: apt.id,
-            kind: "session",
-            title: topic,
-            hostName,
-            scheduleLabel: formatTimeRange(
-              apt.scheduled_start_time,
-              apt.scheduled_end_time,
-            ),
-            modeLabel: isPhone ? "Phone Call" : "Video Call",
-            isVideo: !isPhone,
-            sessionMode: apt.session_mode,
-            sessionLink: apt.session_link || null,
-            counselingType: apt.counseling_type || "Counseling",
-          });
-        }
+      const result = await syncActiveCallsSlice(userId);
+      if (Array.isArray(result?.data)) {
+        setCalls(result.data);
       }
-
-      const { data: regs, error: regError } = await supabase
-        .from("program_participants")
-        .select(
-          `
-          program_id,
-          program:program_id (
-            id,
-            title,
-            category,
-            location_type,
-            location_details,
-            call_status,
-            starts_at,
-            ends_at
-          )
-        `,
-        )
-        .eq("client_id", activeUid);
-
-      if (!regError && Array.isArray(regs)) {
-        for (const row of regs) {
-          const prog = row?.program;
-          if (!prog) continue;
-
-          const isVirtualProgram = [
-            "virtual",
-            "in_app_video",
-            "in_app_audio",
-            "phone",
-            "audio",
-          ].includes(String(prog.location_type || "").toLowerCase());
-
-          const isLive =
-            String(prog.call_status || "").toLowerCase() === "live";
-
-          if (isVirtualProgram && isLive) {
-            ongoingItems.push({
-              id: `event-${prog.id}`,
-              rawId: prog.id,
-              kind: "event",
-              title: prog.title || "Live Program",
-              hostName: prog.category || "Program",
-              scheduleLabel: formatTimeRange(prog.starts_at, prog.ends_at),
-              modeLabel:
-                prog.location_details || prog.location_type || "Virtual",
-              isVideo:
-                String(prog.location_type || "").toLowerCase() !==
-                  "in_app_audio" &&
-                String(prog.location_type || "").toLowerCase() !== "audio" &&
-                String(prog.location_type || "").toLowerCase() !== "phone",
-              locationType: prog.location_type,
-              locationDetails: prog.location_details || null,
-            });
-          }
-        }
-      }
-
-      setCalls(ongoingItems);
-      await writeWidgetCache(CACHE_SCOPE, activeUid, ongoingItems);
     } catch (err) {
       console.error("ActiveCall load error:", err);
     } finally {
@@ -275,6 +107,17 @@ export default function ActiveCall({
       loadOngoingCalls();
     }
   }, [visible, loadOngoingCalls]);
+
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeDashboardScope(DASHBOARD_SCOPES.ACTIVE_CALL, (payload) => {
+      if (payload.userId && payload.userId !== userId) return;
+      if (Array.isArray(payload.data)) {
+        setCalls(payload.data);
+      }
+      setLoading(false);
+    });
+  }, [userId]);
 
   const handleJoinPress = (item) => {
     onClose();

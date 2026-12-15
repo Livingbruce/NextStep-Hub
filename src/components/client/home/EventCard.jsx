@@ -21,12 +21,13 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
-import { supabase } from "../../../../libs/supabase";
 import {
-  getMemoryCache,
-  readWidgetCache,
-  writeWidgetCache,
-} from "../../../../libs/widgetCache";
+  DASHBOARD_SCOPES,
+  getCachedSliceSync,
+  readCachedSliceAsync,
+  subscribeDashboardScope,
+  syncProgramsSlice,
+} from "../../../../libs/dashboardSync";
 import useJoinSession from "../../call/useJoinSession";
 import Skeleton from "./Skeleton";
 import { formatWhen } from "./time";
@@ -40,7 +41,6 @@ const PALETTE = {
   border: "#E6E2DA",
 };
 
-const CACHE_SCOPE = "event_card";
 const CARD_GAP = 10;
 const PEEK_WIDTH = 22;
 
@@ -102,7 +102,6 @@ function getSessionAvailability(program, nowMs) {
   const isStarted =
     program?.call_status === "live" || program?.call_status === "active";
 
-  // For in-app sessions, require both reaching start time and host starting the session
   const isJoinBlocked = isInAppSession
     ? isBeforeStartTime || !isStarted
     : isBeforeStartTime;
@@ -455,15 +454,20 @@ export default function EventCard({
   const joinInApp = useJoinSession();
 
   const isStandaloneList = !program;
-  const initialMem = isStandaloneList
-    ? getMemoryCache(CACHE_SCOPE, userId)
-    : null;
+  const initialSlice = isStandaloneList
+    ? getCachedSliceSync(DASHBOARD_SCOPES.PROGRAMS, userId, {
+        programs: [],
+        registeredIds: [],
+      })
+    : { data: { programs: [], registeredIds: [] }, error: null };
 
-  const [programs, setPrograms] = useState(initialMem?.programs || []);
+  const [programs, setPrograms] = useState(initialSlice.data?.programs || []);
   const [registeredIds, setRegisteredIds] = useState(
-    () => new Set(initialMem?.registeredIds || []),
+    () => new Set(initialSlice.data?.registeredIds || []),
   );
-  const [loading, setLoading] = useState(isStandaloneList && !initialMem);
+  const [loading, setLoading] = useState(
+    isStandaloneList && Boolean(userId && !initialSlice.data?.programs?.length),
+  );
 
   const isCompact = width < 375;
   const innerWidth = Math.max(280, Math.min(width - 32, 680));
@@ -473,64 +477,31 @@ export default function EventCard({
   const loadPrograms = useCallback(async () => {
     if (!isStandaloneList) return;
     try {
-      const {
-        data: { session },
-        error: authError,
-      } = await supabase.auth.getSession();
-
-      const activeUid = userId || session?.user?.id || null;
-      if (authError || !session?.access_token || !activeUid) {
+      if (!userId) {
         setPrograms([]);
         setRegisteredIds(new Set());
         setLoading(false);
         return;
       }
 
-      const cached = await readWidgetCache(CACHE_SCOPE, activeUid);
-      if (cached) {
-        setPrograms(cached.programs || []);
-        setRegisteredIds(new Set(cached.registeredIds || []));
+      const cached = await readCachedSliceAsync(
+        DASHBOARD_SCOPES.PROGRAMS,
+        userId,
+        { programs: [], registeredIds: [] },
+      );
+      if (cached.data) {
+        setPrograms(cached.data.programs || []);
+        setRegisteredIds(new Set(cached.data.registeredIds || []));
         setLoading(false);
       } else {
         setLoading(true);
       }
 
-      const { data: programData, error: programError } = await supabase
-        .from("programs")
-        .select(
-          "id, title, category, description, poster_url, starts_at, ends_at, total_days, schedule, location_type, location_details, call_status, call_mode, is_paid, amount, currency",
-        )
-        .gte("ends_at", new Date().toISOString())
-        .order("starts_at", { ascending: true })
-        .limit(3);
-
-      if (programError) {
-        console.error("EventCard programs query failed:", programError);
-        return;
+      const result = await syncProgramsSlice(userId);
+      if (result?.data) {
+        setPrograms(result.data.programs || []);
+        setRegisteredIds(new Set(result.data.registeredIds || []));
       }
-
-      const list = Array.isArray(programData) ? programData : [];
-      let nextRegIds = [];
-
-      const programIds = list.map((p) => p.id);
-      if (programIds.length > 0) {
-        const { data: userRegs, error: regError } = await supabase
-          .from("program_participants")
-          .select("program_id")
-          .eq("client_id", activeUid)
-          .in("program_id", programIds);
-
-        if (!regError && Array.isArray(userRegs)) {
-          nextRegIds = userRegs.map((r) => r.program_id);
-        }
-      }
-
-      setPrograms(list);
-      setRegisteredIds(new Set(nextRegIds));
-      await writeWidgetCache(CACHE_SCOPE, activeUid, {
-        programs: list,
-        registeredIds: nextRegIds,
-      });
     } catch (err) {
       console.error("EventCard load failed:", err);
     } finally {
@@ -547,6 +518,18 @@ export default function EventCard({
       loadPrograms();
     }, [loadPrograms]),
   );
+
+  useEffect(() => {
+    if (!isStandaloneList || !userId) return;
+    return subscribeDashboardScope(DASHBOARD_SCOPES.PROGRAMS, (payload) => {
+      if (payload.userId && payload.userId !== userId) return;
+      if (payload.data) {
+        setPrograms(payload.data.programs || []);
+        setRegisteredIds(new Set(payload.data.registeredIds || []));
+      }
+      setLoading(false);
+    });
+  }, [isStandaloneList, userId]);
 
   const handleDefaultAction = (item) => {
     if (onOpenLocation) {
