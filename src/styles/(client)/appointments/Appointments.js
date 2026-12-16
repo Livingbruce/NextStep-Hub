@@ -1,0 +1,495 @@
+import { StyleSheet } from "react-native";
+
+export const PALETTE = {
+  mainBg: "#F7F8FA",
+  cardBg: "#FBF9F6",
+  support: "#2D264B",
+  mutedText: "#5A5475",
+  accent: "#2E7D6B",
+  accentSoft: "#E5F2EE",
+  avatarTint: "#E5F2EE",
+  iconCircleBg: "#FFFFFF",
+  border: "#E6E2DA",
+  dotAlert: "#D97706",
+  danger: "#DC2626",
+  dangerSoft: "#FEF2F2",
+};
+
+export const screenStyles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: PALETTE.mainBg,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: PALETTE.mainBg,
+    borderBottomWidth: 1,
+    borderBottomColor: PALETTE.border,
+  },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: PALETTE.iconCircleBg,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: PALETTE.support,
+  },
+  alertDot: {
+    position: "absolute",
+    top: 8,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: PALETTE.dotAlert,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    paddingBottom: 28,
+  },
+  inner: {
+    width: "100%",
+    maxWidth: 680,
+    alignSelf: "center",
+    gap: 14,
+  },
+  listStack: {
+    gap: 12,
+  },
+  emptyBox: {
+    backgroundColor: PALETTE.cardBg,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    padding: 24,
+    alignItems: "center",
+    gap: 6,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+  emptySubtitle: {
+    fontSize: 12.5,
+    color: PALETTE.mutedText,
+    textAlign: "center",
+    lineHeight: 18,
+  },
+  emptyActionBtn: {
+    marginTop: 8,
+    backgroundColor: PALETTE.accent,
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyActionBtnText: {
+    color: PALETTE.iconCircleBg,
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+});
+
+export const tabStyles = StyleSheet.create({
+  container: {
+    width: "100%",
+  },
+  tabRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    backgroundColor: PALETTE.cardBg,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    padding: 4,
+  },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 8.5,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabBtnActive: {
+    backgroundColor: PALETTE.accent,
+  },
+  tabText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: PALETTE.mutedText,
+  },
+  tabTextActive: {
+    color: PALETTE.iconCircleBg,
+  },
+});
+
+export const cardStyles = StyleSheet.create({
+  card: {
+    width: "100%",
+    backgroundColor: PALETTE.cardBg,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    padding: 14,
+    gap: 12,
+    shadowColor: PALETTE.support,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  avatarBox: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    backgroundColor: PALETTE.avatarTint,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  avatarImg: {
+    width: "100%",
+    height: "100%",
+  },
+  initialsText: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: PALETTE.accent,
+  },
+  infoCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  nameBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  counselorName: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: PALETTE.support,
+    flexShrink: 1,
+  },
+  statusBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  statusBadgeUpcoming: {
+    backgroundColor: "rgba(217, 119, 6, 0.14)",
+  },
+  statusBadgeCompleted: {
+    backgroundColor: PALETTE.accentSoft,
+  },
+  statusBadgeCanceled: {
+    backgroundColor: PALETTE.dangerSoft,
+  },
+  statusBadgeText: {
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  statusTextUpcoming: {
+    color: PALETTE.dotAlert,
+  },
+  statusTextCompleted: {
+    color: PALETTE.accent,
+  },
+  statusTextCanceled: {
+    color: PALETTE.danger,
+  },
+  modeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  modeText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: PALETTE.mutedText,
+  },
+  scheduleText: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: PALETTE.mutedText,
+  },
+  rightIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: PALETTE.iconCircleBg,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  actionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  actionBtn: {
+    flex: 1,
+    paddingVertical: 9.5,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  actionBtnFilled: {
+    backgroundColor: PALETTE.accent,
+    borderColor: PALETTE.accent,
+  },
+  actionBtnOutlined: {
+    backgroundColor: PALETTE.iconCircleBg,
+    borderColor: PALETTE.border,
+  },
+  actionBtnDisabled: {
+    opacity: 0.55,
+  },
+  actionBtnText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  actionBtnTextFilled: {
+    color: PALETTE.iconCircleBg,
+  },
+  actionBtnTextOutlined: {
+    color: PALETTE.support,
+  },
+  skeletonHalfBtn: {
+    width: "48.5%",
+  },
+});
+
+export const modalStyles = StyleSheet.create({
+  modalRoot: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  backdrop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(45, 38, 75, 0.36)",
+  },
+  sheetCard: {
+    backgroundColor: PALETTE.cardBg,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    paddingTop: 10,
+    paddingHorizontal: 18,
+    paddingBottom: 24,
+    maxHeight: "84%",
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: PALETTE.border,
+    alignSelf: "center",
+    marginBottom: 10,
+  },
+  sheetHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: PALETTE.support,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: PALETTE.iconCircleBg,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  bodyScroll: {
+    flexShrink: 1,
+  },
+  bodyContent: {
+    gap: 14,
+    paddingBottom: 8,
+  },
+  counselorHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: PALETTE.iconCircleBg,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    padding: 12,
+  },
+  avatarBox: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    backgroundColor: PALETTE.avatarTint,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  avatarImg: {
+    width: "100%",
+    height: "100%",
+  },
+  initialsText: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: PALETTE.accent,
+  },
+  counselorMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  counselorName: {
+    fontSize: 15.5,
+    fontWeight: "800",
+    color: PALETTE.support,
+    flexShrink: 1,
+  },
+  statusPill: {
+    backgroundColor: PALETTE.accentSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+  },
+  statusPillText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+    color: PALETTE.accent,
+  },
+  counselorRole: {
+    fontSize: 12.5,
+    fontWeight: "500",
+    color: PALETTE.mutedText,
+  },
+  ratingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  ratingText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+  detailsBox: {
+    backgroundColor: PALETTE.iconCircleBg,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 11,
+    paddingVertical: 11,
+  },
+  detailIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: PALETTE.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  detailTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  detailLabel: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: PALETTE.mutedText,
+  },
+  detailValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: PALETTE.support,
+    lineHeight: 18,
+  },
+  hairline: {
+    height: 1,
+    backgroundColor: PALETTE.border,
+  },
+  footerBtns: {
+    gap: 10,
+    marginTop: 10,
+  },
+  primaryBtn: {
+    backgroundColor: PALETTE.accent,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryBtnText: {
+    color: PALETTE.iconCircleBg,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  secondaryBtn: {
+    backgroundColor: PALETTE.iconCircleBg,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryBtnText: {
+    color: PALETTE.support,
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+});

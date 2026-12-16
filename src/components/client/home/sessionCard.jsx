@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   Image,
@@ -106,8 +106,10 @@ export default function SessionCard({
   session = null,
   index = 0,
   onJoin = () => {},
+  onBookPress = null,
   animatedStyle,
 }) {
+  const router = useRouter();
   const { width } = useWindowDimensions();
   const initialSlice = getCachedSliceSync(
     DASHBOARD_SCOPES.SESSION,
@@ -202,7 +204,33 @@ export default function SessionCard({
     );
   }
 
-  if (!activeData) return null;
+  if (!activeData) {
+    return (
+      <View style={styles.emptyCard}>
+        <View style={styles.emptyIconBadge}>
+          <Ionicons name="calendar-outline" size={20} color={PALETTE.accent} />
+        </View>
+        <Text style={styles.emptyTitle}>No upcoming session</Text>
+        <Text style={styles.emptySubtitle}>
+          You don't have a session scheduled right now.
+        </Text>
+        <TouchableOpacity
+          style={styles.emptyActionBtn}
+          onPress={() => {
+            if (onBookPress) {
+              onBookPress();
+            } else {
+              router.push("/appointment");
+            }
+          }}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="add" size={16} color="#FFFFFF" />
+          <Text style={styles.emptyActionBtnText}>Book Appointment</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   const isVideo = Boolean(activeData.isVirtual);
   const canJoin = isSessionActiveNow(
@@ -506,6 +534,51 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
   joinButtonText: {
+    color: "#FFFFFF",
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  emptyCard: {
+    width: "100%",
+    backgroundColor: PALETTE.cardBg,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: PALETTE.border,
+    padding: 16,
+    alignItems: "flex-start",
+    gap: 6,
+  },
+  emptyIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: PALETTE.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
+  emptyTitle: {
+    fontSize: 14.5,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+  emptySubtitle: {
+    fontSize: 12.5,
+    fontWeight: "400",
+    color: PALETTE.mutedText,
+    lineHeight: 17.5,
+  },
+  emptyActionBtn: {
+    marginTop: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: PALETTE.accent,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  emptyActionBtnText: {
     color: "#FFFFFF",
     fontSize: 12.5,
     fontWeight: "700",

@@ -667,11 +667,19 @@ export default function EventCard({
   if (visiblePrograms.length === 0) {
     return (
       <View style={styles.emptyCard}>
-        <Text style={styles.emptyTitle}>No upcoming programs</Text>
+        <Text style={styles.emptyTitle}>No running program at the moment</Text>
         <Text style={styles.emptySubtitle}>
-          Check the programs catalog for self-paced resources and newly
-          scheduled workshops.
+          There are no active or upcoming programs running right now. Check back
+          soon or explore available sessions.
         </Text>
+        <TouchableOpacity
+          style={styles.emptyActionBtn}
+          onPress={() => router.push("/programs")}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.emptyActionBtnText}>Browse Programs</Text>
+          <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
+        </TouchableOpacity>
       </View>
     );
   }
@@ -861,5 +869,20 @@ const styles = StyleSheet.create({
     fontWeight: "400",
     color: PALETTE.mutedText,
     lineHeight: 17.5,
+  },
+  emptyActionBtn: {
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: PALETTE.accent,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  emptyActionBtnText: {
+    color: "#FFFFFF",
+    fontSize: 12.5,
+    fontWeight: "700",
   },
 });
