@@ -26,6 +26,7 @@ import AppointmentCard, {
   AppointmentCardSkeleton,
 } from "../../components/client/appointments/AppointmentCard";
 import AppointmentTabs from "../../components/client/appointments/AppointmentTab";
+import LeaveReviewModal from "../../components/client/appointments/LeaveReviewModal";
 import SessionInfoModal from "../../components/client/appointments/SessionInfoModal";
 import { useIncomingCall } from "../../context/IncomingCallContext";
 import {
@@ -48,6 +49,9 @@ export default function AppointmentScreen() {
         .data,
   );
   const [selectedSession, setSelectedSession] = useState(null);
+  const [reviewSession, setReviewSession] = useState(null);
+  const [reviewsByAppointmentId, setReviewsByAppointmentId] = useState({});
+  const [submittingReview, setSubmittingReview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState("upcoming");
@@ -55,6 +59,33 @@ export default function AppointmentScreen() {
 
   const joinInApp = useJoinSession();
   const { liveMap } = useIncomingCall();
+
+  const loadClientReviews = useCallback(async (uid, completedList = []) => {
+    if (!uid || !Array.isArray(completedList) || completedList.length === 0) {
+      return;
+    }
+    const ids = completedList.map((apt) => apt?.id).filter(Boolean);
+    if (ids.length === 0) return;
+
+    const { data, error } = await supabase
+      .from("appointment_reviews")
+      .select("appointment_id, rating, feedback_text, created_at")
+      .eq("reviewer_id", uid)
+      .eq("reviewer_role", "client")
+      .in("appointment_id", ids);
+
+    if (error || !Array.isArray(data)) return;
+
+    setReviewsByAppointmentId((prev) => {
+      const next = { ...prev };
+      for (const row of data) {
+        if (row?.appointment_id) {
+          next[row.appointment_id] = row;
+        }
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -76,6 +107,7 @@ export default function AppointmentScreen() {
         );
         if (active && cached?.data) {
           setGrouped(cached.data);
+          loadClientReviews(auth.userId, cached.data.completed || []);
         }
 
         unsubList = subscribeAppointmentScope(
@@ -83,7 +115,9 @@ export default function AppointmentScreen() {
           (payload) => {
             if (!active) return;
             if (!payload?.userId || payload.userId === auth.userId) {
-              setGrouped(payload?.data || EMPTY_GROUPS);
+              const nextData = payload?.data || EMPTY_GROUPS;
+              setGrouped(nextData);
+              loadClientReviews(auth.userId, nextData.completed || []);
             }
           },
         );
@@ -108,7 +142,7 @@ export default function AppointmentScreen() {
       unsubModal();
       detachLive();
     };
-  }, []);
+  }, [loadClientReviews]);
 
   const runSync = useCallback(
     async ({ showSpinner = false } = {}) => {
@@ -118,12 +152,14 @@ export default function AppointmentScreen() {
           preferredUserId: userId,
           liveMap,
         });
+        const resolvedUid = res?.userId || userId;
         if (res?.userId) {
           setUserId(res.userId);
         }
         const nextGroups = res?.results?.[APPOINTMENT_SCOPES.LIST]?.data;
         if (nextGroups) {
           setGrouped(nextGroups);
+          await loadClientReviews(resolvedUid, nextGroups.completed || []);
         }
         hasLoaded.current = true;
       } catch (err) {
@@ -134,7 +170,7 @@ export default function AppointmentScreen() {
         setRefreshing(false);
       }
     },
-    [userId, liveMap],
+    [userId, liveMap, loadClientReviews],
   );
 
   useFocusEffect(
@@ -201,45 +237,85 @@ export default function AppointmentScreen() {
     });
   };
 
-  const handleLeaveReview = (item) => {
-    Alert.prompt
-      ? Alert.prompt(
-          "Leave a review",
-          `Share feedback for ${item.counselorName}`,
-          [
-            { text: "Cancel", style: "cancel" },
-            {
-              text: "Submit",
-              onPress: async (feedbackText) => {
-                const clean = String(feedbackText || "").trim();
-                if (!clean) return;
-                const {
-                  data: { user },
-                } = await supabase.auth.getUser();
-                if (!user) return;
-                const { error } = await supabase
-                  .from("appointment_reviews")
-                  .insert([
-                    {
-                      appointment_id: item.id,
-                      reviewer_id: user.id,
-                      reviewer_role: "client",
-                      feedback_text: clean,
-                    },
-                  ]);
-                if (error) {
-                  Alert.alert(
-                    "Error",
-                    error.message || "Could not submit review.",
-                  );
-                } else {
-                  runSync({ showSpinner: false });
-                }
-              },
-            },
-          ],
-        )
-      : Alert.alert("Leave a review", `Feedback for ${item.counselorName}`);
+  const handleLeaveReview = async (item) => {
+    setReviewSession(item);
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const uid = user?.id || userId;
+    if (!uid || !item?.id) return;
+
+    const { data } = await supabase
+      .from("appointment_reviews")
+      .select("appointment_id, rating, feedback_text, created_at")
+      .eq("appointment_id", item.id)
+      .eq("reviewer_id", uid)
+      .eq("reviewer_role", "client")
+      .maybeSingle();
+
+    if (data) {
+      setReviewsByAppointmentId((prev) => ({
+        ...prev,
+        [item.id]: data,
+      }));
+    }
+  };
+
+  const handleSubmitReview = async ({ rating, feedback_text }) => {
+    if (!reviewSession) return;
+    if (reviewsByAppointmentId[reviewSession.id]) return;
+
+    setSubmittingReview(true);
+    try {
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+      if (authError || !user) {
+        Alert.alert("Sign in required", "Please sign in to submit a review.");
+        return;
+      }
+
+      const normalizedRating = Math.max(
+        1,
+        Math.min(5, Math.round(Number(rating) * 2) / 2),
+      );
+
+      const payload = {
+        appointment_id: reviewSession.id,
+        reviewer_id: user.id,
+        reviewer_role: "client",
+        rating: normalizedRating,
+        feedback_text: feedback_text || null,
+      };
+
+      const { data, error } = await supabase
+        .from("appointment_reviews")
+        .insert([payload])
+        .select("appointment_id, rating, feedback_text, created_at")
+        .single();
+
+      if (error) {
+        if (error.code === "23505") {
+          setReviewsByAppointmentId((prev) => ({
+            ...prev,
+            [reviewSession.id]: payload,
+          }));
+          return;
+        }
+        Alert.alert("Error", error.message || "Could not submit review.");
+        return;
+      }
+
+      setReviewsByAppointmentId((prev) => ({
+        ...prev,
+        [reviewSession.id]: data || payload,
+      }));
+      runSync({ showSpinner: false });
+    } finally {
+      setSubmittingReview(false);
+    }
   };
 
   const handleRebook = (item) => {
@@ -380,6 +456,19 @@ export default function AppointmentScreen() {
             handleBookAgain(session);
           }
         }}
+      />
+
+      <LeaveReviewModal
+        visible={Boolean(reviewSession)}
+        session={reviewSession}
+        existingReview={
+          reviewSession
+            ? reviewsByAppointmentId[reviewSession.id] || null
+            : null
+        }
+        submitting={submittingReview}
+        onClose={() => !submittingReview && setReviewSession(null)}
+        onSubmit={handleSubmitReview}
       />
     </SafeAreaView>
   );
