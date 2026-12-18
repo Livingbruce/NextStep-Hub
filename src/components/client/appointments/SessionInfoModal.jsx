@@ -19,6 +19,7 @@ import {
   PALETTE,
   modalStyles as styles,
 } from "../../../styles/(client)/appointments/Appointments";
+import { isUpcomingCallActive } from "./AppointmentCard";
 
 function DetailRow({ icon, label, value }) {
   if (!value) return null;
@@ -39,6 +40,7 @@ export default function SessionInfoModal({
   visible: propVisible = undefined,
   session: propSession = null,
   userId = null,
+  liveMap = null,
   onClose = () => {},
   onPrimaryPress = () => {},
   onSecondaryPress = () => {},
@@ -94,15 +96,20 @@ export default function SessionInfoModal({
     session.counselorAvatar.trim().length > 0 &&
     !imgError;
 
+  const isUpcoming = session.variant === "upcoming";
+  const callActive = isUpcoming && isUpcomingCallActive(session, liveMap);
+
   const primaryLabel =
     session.variant === "completed"
       ? "Leave a review"
       : session.variant === "canceled"
         ? "Rebook Session"
-        : "Join Call";
+        : callActive
+          ? "Join Call"
+          : "Call Not Live";
 
-  const secondaryLabel =
-    session.variant === "upcoming" ? "Reschedule" : "Book Again";
+  const primaryDisabled = isUpcoming && !callActive;
+  const secondaryLabel = isUpcoming ? "Cancel Session" : "Book Again";
 
   return (
     <Modal
@@ -234,8 +241,15 @@ export default function SessionInfoModal({
 
           <View style={styles.footerBtns}>
             <TouchableOpacity
-              style={styles.primaryBtn}
-              onPress={() => onPrimaryPress(session)}
+              style={[
+                styles.primaryBtn,
+                primaryDisabled && { opacity: 0.5, backgroundColor: "#94A3B8" },
+              ]}
+              disabled={primaryDisabled}
+              onPress={() => {
+                if (primaryDisabled) return;
+                onPrimaryPress(session);
+              }}
               activeOpacity={0.85}
             >
               <Text style={styles.primaryBtnText}>{primaryLabel}</Text>

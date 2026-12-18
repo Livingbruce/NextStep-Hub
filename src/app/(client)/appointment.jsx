@@ -24,9 +24,12 @@ import { supabase } from "../../../libs/supabase";
 import useJoinSession from "../../components/call/useJoinSession";
 import AppointmentCard, {
   AppointmentCardSkeleton,
+  isUpcomingCallActive,
 } from "../../components/client/appointments/AppointmentCard";
 import AppointmentTabs from "../../components/client/appointments/AppointmentTab";
+import CancelSessionModal from "../../components/client/appointments/CancelSessionModal";
 import LeaveReviewModal from "../../components/client/appointments/LeaveReviewModal";
+import RescheduleModal from "../../components/client/appointments/RescheduleModal";
 import SessionInfoModal from "../../components/client/appointments/SessionInfoModal";
 import { useIncomingCall } from "../../context/IncomingCallContext";
 import {
@@ -50,6 +53,8 @@ export default function AppointmentScreen() {
   );
   const [selectedSession, setSelectedSession] = useState(null);
   const [reviewSession, setReviewSession] = useState(null);
+  const [rescheduleSession, setRescheduleSession] = useState(null);
+  const [cancelSession, setCancelSession] = useState(null);
   const [reviewsByAppointmentId, setReviewsByAppointmentId] = useState({});
   const [submittingReview, setSubmittingReview] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -213,6 +218,14 @@ export default function AppointmentScreen() {
   };
 
   const handleJoinCall = (item) => {
+    if (!isUpcomingCallActive(item, liveMap)) {
+      Alert.alert(
+        "Call Not Started",
+        "The counselor has not started this session yet. You can join once the counselor starts the call.",
+      );
+      return;
+    }
+
     const apt = item.raw || item;
     joinInApp({
       appointmentId: apt.id,
@@ -224,10 +237,7 @@ export default function AppointmentScreen() {
   };
 
   const handleReschedule = (item) => {
-    router.push({
-      pathname: "/appointments/newAppointments",
-      params: { rescheduleId: item.id, counselorId: item.raw?.counselor_id },
-    });
+    setRescheduleSession(item);
   };
 
   const handleBookAgain = (item) => {
@@ -395,6 +405,7 @@ export default function AppointmentScreen() {
                   appointmentId={item.id}
                   userId={userId}
                   variant={activeTab}
+                  liveMap={liveMap}
                   onCardPress={openSessionModal}
                   onJoinCall={handleJoinCall}
                   onReschedule={handleReschedule}
@@ -437,6 +448,7 @@ export default function AppointmentScreen() {
         visible={Boolean(selectedSession)}
         session={selectedSession}
         userId={userId}
+        liveMap={liveMap}
         onClose={closeSessionModal}
         onPrimaryPress={async (session) => {
           await closeSessionModal();
@@ -451,7 +463,7 @@ export default function AppointmentScreen() {
         onSecondaryPress={async (session) => {
           await closeSessionModal();
           if (session.variant === "upcoming") {
-            handleReschedule(session);
+            setCancelSession(session);
           } else {
             handleBookAgain(session);
           }
@@ -469,6 +481,31 @@ export default function AppointmentScreen() {
         submitting={submittingReview}
         onClose={() => !submittingReview && setReviewSession(null)}
         onSubmit={handleSubmitReview}
+      />
+
+      <RescheduleModal
+        visible={Boolean(rescheduleSession)}
+        session={rescheduleSession}
+        onClose={() => setRescheduleSession(null)}
+        onRescheduled={async () => {
+          Alert.alert("Rescheduled", "Your appointment time has been updated.");
+          await runSync({ showSpinner: false });
+        }}
+      />
+
+      <CancelSessionModal
+        visible={Boolean(cancelSession)}
+        session={cancelSession}
+        onClose={() => setCancelSession(null)}
+        onCompleted={async ({ action }) => {
+          if (action === "rescheduled") {
+            Alert.alert(
+              "Rescheduled",
+              "Your appointment time has been updated.",
+            );
+          }
+          await runSync({ showSpinner: false });
+        }}
       />
     </SafeAreaView>
   );

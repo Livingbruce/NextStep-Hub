@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,6 +21,37 @@ import {
 const STAR_SIZE = 38;
 const STAR_GAP = 8;
 const TOTAL_STARS = 5;
+
+function useKeyboardOffset(active = true) {
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (!active) {
+      setKeyboardHeight(0);
+      return;
+    }
+
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      const h = e?.endCoordinates?.height ?? 0;
+      setKeyboardHeight(h > 0 ? h : 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [active]);
+
+  return keyboardHeight;
+}
 
 function StarDisplayRow({ value = 0, size = 28, gap = 6 }) {
   const clampedValue = Math.max(0, Math.min(TOTAL_STARS, Number(value) || 0));
@@ -181,6 +213,7 @@ export default function LeaveReviewModal({
   const [rating, setRating] = useState(1);
   const [feedbackText, setFeedbackText] = useState("");
   const prevOpenKeyRef = useRef(null);
+  const keyboardOffset = useKeyboardOffset(visible);
 
   const isLocked = Boolean(existingReview);
 
@@ -225,7 +258,10 @@ export default function LeaveReviewModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        style={baseModalStyles.modalRoot}
+        style={[
+          baseModalStyles.modalRoot,
+          keyboardOffset > 0 && { paddingBottom: keyboardOffset },
+        ]}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <Pressable

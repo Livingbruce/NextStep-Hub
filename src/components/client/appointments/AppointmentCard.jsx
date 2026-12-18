@@ -61,6 +61,55 @@ function findItemInGroups(groups, appointmentId, fallbackVariant) {
   return null;
 }
 
+export function isUpcomingCallActive(item, liveMap) {
+  const ids = [item?.raw?.id, item?.id].filter(Boolean);
+
+  if (!liveMap || ids.length === 0) return false;
+
+  let liveEntry = null;
+  let found = false;
+
+  if (liveMap instanceof Map) {
+    for (const id of ids) {
+      if (liveMap.has(id)) {
+        liveEntry = liveMap.get(id);
+        found = true;
+        break;
+      }
+    }
+  } else if (typeof liveMap === "object") {
+    for (const id of ids) {
+      if (Object.prototype.hasOwnProperty.call(liveMap, id)) {
+        liveEntry = liveMap[id];
+        found = true;
+        break;
+      }
+    }
+  }
+
+  if (!found) return false;
+
+  if (typeof liveEntry === "boolean") {
+    return liveEntry;
+  }
+
+  if (!liveEntry || typeof liveEntry !== "object") {
+    return false;
+  }
+
+  if (typeof liveEntry.active === "boolean") {
+    return liveEntry.active;
+  }
+
+  if (typeof liveEntry.isLive === "boolean") {
+    return liveEntry.isLive;
+  }
+
+  return ["active", "live", "ongoing", "in_progress"].includes(
+    String(liveEntry.status || "").toLowerCase(),
+  );
+}
+
 export function AppointmentCardSkeleton() {
   return (
     <View style={styles.card}>
@@ -103,6 +152,7 @@ export default function AppointmentCard({
   userId = null,
   variant = "upcoming",
   loading = false,
+  liveMap = null,
   onCardPress = null,
   onJoinCall = () => {},
   onReschedule = () => {},
@@ -168,6 +218,9 @@ export default function AppointmentCard({
     (activeVariant === "upcoming" || activeVariant === "completed") &&
     typeof onCardPress === "function";
 
+  const callActive =
+    activeVariant === "upcoming" && isUpcomingCallActive(item, liveMap);
+
   const hasAvatar =
     typeof item.counselorAvatar === "string" &&
     item.counselorAvatar.trim().length > 0 &&
@@ -188,9 +241,9 @@ export default function AppointmentCard({
   const primaryAction =
     activeVariant === "upcoming"
       ? {
-          label: "Join Call",
+          label: callActive ? "Join Call" : "Join Session",
           filled: true,
-          disabled: item.canJoin === false,
+          disabled: !callActive,
           onPress: () => onJoinCall(item),
         }
       : activeVariant === "completed"
@@ -233,6 +286,14 @@ export default function AppointmentCard({
     activeVariant === "completed"
       ? [secondaryAction, primaryAction]
       : [primaryAction, secondaryAction];
+
+  const handleOpenInfo = () => {
+    if (typeof onCardPress === "function") {
+      onCardPress(item);
+    } else {
+      onViewDetails(item);
+    }
+  };
 
   return (
     <Pressable
@@ -300,6 +361,44 @@ export default function AppointmentCard({
         </View>
       </View>
 
+      {activeVariant === "upcoming" && (
+        <TouchableOpacity
+          onPress={handleOpenInfo}
+          activeOpacity={0.75}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingTop: 8,
+            paddingBottom: 2,
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Session info and cancel options"
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <Ionicons
+              name="information-circle-outline"
+              size={14}
+              color={PALETTE.mutedText}
+            />
+            <Text
+              style={{
+                fontSize: 12,
+                color: PALETTE.mutedText,
+                fontWeight: "600",
+              }}
+            >
+              Session info & cancel option
+            </Text>
+          </View>
+          <Ionicons
+            name="chevron-forward"
+            size={14}
+            color={PALETTE.mutedText}
+          />
+        </TouchableOpacity>
+      )}
+
       <View style={styles.actionsRow}>
         {orderedButtons.map((btn) => (
           <TouchableOpacity
@@ -308,6 +407,10 @@ export default function AppointmentCard({
               styles.actionBtn,
               btn.filled ? styles.actionBtnFilled : styles.actionBtnOutlined,
               btn.disabled && styles.actionBtnDisabled,
+              btn.disabled && {
+                opacity: 0.5,
+                backgroundColor: btn.filled ? "#94A3B8" : undefined,
+              },
             ]}
             disabled={btn.disabled}
             onPress={btn.onPress}
