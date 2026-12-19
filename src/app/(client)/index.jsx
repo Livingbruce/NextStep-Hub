@@ -18,6 +18,8 @@ import { checkAppointmentReminders } from "../../../libs/appointmentsReminder";
 import { supabase } from "../../../libs/supabase";
 import useJoinSession from "../../components/call/useJoinSession";
 import ActiveCall from "../../components/client/activeCall";
+import CancelSessionModal from "../../components/client/appointments/CancelSessionModal";
+import SessionInfoModal from "../../components/client/appointments/SessionInfoModal";
 import EventCard from "../../components/client/home/EventCard";
 import SessionCard from "../../components/client/home/sessionCard";
 import ProfileIcon from "../../components/client/profileIcon";
@@ -135,6 +137,11 @@ export default function ClientDashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [callPromptOpen, setCallPromptOpen] = useState(false);
 
+  const [selectedSession, setSelectedSession] = useState(null);
+  const [infoModalOpen, setInfoModalOpen] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [liveSessionMap, setLiveSessionMap] = useState({});
+
   const expandAnim = useRef(new Animated.Value(0)).current;
   const inputRef = useRef(null);
 
@@ -203,15 +210,17 @@ export default function ClientDashboard() {
 
   const joinSession = (s) =>
     joinInApp({
-      appointmentId: s?.id,
+      appointmentId: s?.raw?.id || s?.id,
       role: "client",
       peerName: s?.counselorFullName
         ? `Counselor ${s.counselorFullName}`
         : s?.counselorFirstName
           ? `Counselor ${s.counselorFirstName}`
-          : "Your counselor",
-      subtitle: `${s?.type || "Counseling"} session`,
-      video: Boolean(s?.isVirtual),
+          : s?.counselorName
+            ? `Counselor ${s.counselorName}`
+            : "Your counselor",
+      subtitle: `${s?.consultationType || s?.type || "Counseling"} session`,
+      video: Boolean(s?.isVirtual ?? s?.mode === "video"),
     });
 
   const handleSlideAction = (slide) => {
@@ -265,6 +274,38 @@ export default function ClientDashboard() {
           visible={callPromptOpen}
           userId={activeUid}
           onClose={() => setCallPromptOpen(false)}
+        />
+      </WidgetErrorBoundary>
+
+      <WidgetErrorBoundary name="SessionInfoModal" silentOnError>
+        <SessionInfoModal
+          visible={infoModalOpen}
+          session={selectedSession}
+          userId={activeUid}
+          liveMap={liveSessionMap}
+          onClose={() => setInfoModalOpen(false)}
+          onPrimaryPress={(sessionObj) => {
+            setInfoModalOpen(false);
+            joinSession(sessionObj);
+          }}
+          onSecondaryPress={(sessionObj) => {
+            setInfoModalOpen(false);
+            setSelectedSession(sessionObj);
+            setCancelModalOpen(true);
+          }}
+        />
+      </WidgetErrorBoundary>
+
+      <WidgetErrorBoundary name="CancelSessionModal" silentOnError>
+        <CancelSessionModal
+          visible={cancelModalOpen}
+          session={selectedSession}
+          onClose={() => setCancelModalOpen(false)}
+          onCompleted={async () => {
+            setSelectedSession(null);
+            setLiveSessionMap({});
+            await syncDashboard({ refreshCards: true });
+          }}
         />
       </WidgetErrorBoundary>
 
@@ -412,6 +453,10 @@ export default function ClientDashboard() {
               <SessionCard
                 userId={activeUid}
                 refreshTrigger={refreshTick}
+                onPress={(sessionObj) => {
+                  setSelectedSession(sessionObj);
+                  setInfoModalOpen(true);
+                }}
                 onJoin={(sessionObj) => joinSession(sessionObj)}
               />
             </WidgetErrorBoundary>

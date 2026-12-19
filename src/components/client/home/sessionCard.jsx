@@ -105,6 +105,8 @@ export default function SessionCard({
   userId = null,
   session = null,
   index = 0,
+  refreshTrigger = 0,
+  onPress = null,
   onJoin = () => {},
   onBookPress = null,
   animatedStyle,
@@ -173,7 +175,7 @@ export default function SessionCard({
 
   useEffect(() => {
     loadSession();
-  }, [loadSession]);
+  }, [loadSession, refreshTrigger]);
 
   useFocusEffect(
     useCallback(() => {
@@ -250,9 +252,11 @@ export default function SessionCard({
     activeData.counselorAvatar.trim().length > 0 &&
     !avatarError;
 
+  const counselorFullName =
+    activeData.counselorFullName || activeData.counselorName || "Counselor";
+
   const firstNameLabel = truncateWithDots(
-    activeData.counselorFirstName ||
-      String(activeData.counselorName || "Counselor").split(/\s+/)[0],
+    activeData.counselorFirstName || String(counselorFullName).split(/\s+/)[0],
     isCompact ? 9 : 11,
   );
 
@@ -261,12 +265,50 @@ export default function SessionCard({
     isCompact ? 9 : 11,
   );
 
+  const normalizedSession = {
+    id: activeData.appointmentId || activeData.id,
+    counselorId: activeData.counselorId || activeData.raw?.counselor_id || null,
+    counselorName: counselorFullName,
+    counselorRole: activeData.counselorRole || "Licensed Counselor",
+    counselorAvatar: activeData.counselorAvatar || null,
+    initials: activeData.initials || "C",
+    rating: activeData.rating || null,
+    reviewCount: activeData.reviewCount || null,
+    variant: "upcoming",
+    statusLabel: "Upcoming",
+    statusDetail: activeData.status || "Scheduled",
+    mode: isVideo ? "video" : "audio",
+    isVirtual: isVideo,
+    modeLabel: activeData.means || (isVideo ? "Video Call" : "Voice Call"),
+    consultationType: activeData.type || "Counseling Session",
+    scheduleLabel,
+    fullDateTime: scheduleLabel,
+    notes: activeData.reason || "",
+    amountPaid: activeData.amountPaid || null,
+    raw: activeData.raw || {
+      id: activeData.appointmentId || activeData.id,
+      counselor_id: activeData.counselorId || null,
+      scheduled_start_time: activeData.startTime || activeData.dateTime,
+      scheduled_end_time: activeData.endTime,
+    },
+  };
+
   return (
     <Animated.View
       entering={FadeInDown.delay(index * 70).duration(450)}
       style={[pressAnim, animatedStyle]}
     >
-      <View style={[styles.card, isCompact && styles.cardCompact]}>
+      <TouchableOpacity
+        style={[styles.card, isCompact && styles.cardCompact]}
+        activeOpacity={0.9}
+        onPress={() => {
+          if (typeof onPress === "function") {
+            onPress(normalizedSession);
+          }
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="View upcoming session details"
+      >
         <View style={[styles.leftColumn, { width: leftColWidth }]}>
           <View
             style={[
@@ -383,7 +425,7 @@ export default function SessionCard({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     </Animated.View>
   );
 }
