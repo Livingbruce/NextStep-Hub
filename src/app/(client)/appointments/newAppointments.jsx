@@ -2,17 +2,14 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
 import Animated, {
@@ -24,12 +21,8 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  createNotification,
-  NOTIFICATION_TYPES,
-  notifyAdmins,
-} from "../../../../libs/notifications";
 import { supabase } from "../../../../libs/supabase";
+import CounselorProfileModal from "../../../components/client/appointments/CounselorProfileModal";
 import PressableScale from "../../../components/client/appointments/PressableScale";
 import {
   CounselorStep,
@@ -40,19 +33,15 @@ import {
   SessionStep,
   TimeStep,
   TypeStep,
-} from "../../../components/client/booking/BookingSteps";
+} from "../../../components/client/appointments/steps";
+import { submitAppointmentBooking } from "../../../components/client/appointments/submitBookings";
+import TermsModal from "../../../components/client/appointments/TermsModal";
 import {
-  addMinutes,
   atMinutes,
   buildSlots,
   upcomingWeekdays,
   validateKenyanPhone,
 } from "../../../components/client/booking/slots";
-import { sendEmail } from "../../../services/emailServer";
-import {
-  clientBookingEmail,
-  counselorBookingEmail,
-} from "../../../services/emailTemplates";
 import { b } from "../../../styles/(client)/appointments/booking";
 
 const DRAFT_KEY = "@booking_draft_v2";
@@ -90,7 +79,6 @@ const INITIAL = {
   agreed: false,
 };
 
-// Busy windows for a counselor on a day.
 async function loadBusy(counselorId, dateStr) {
   const from = atMinutes(dateStr, 0);
   const to = new Date(from.getTime() + 24 * 3600000);
@@ -135,6 +123,7 @@ export default function NewAppointmentScreen() {
 
   const [counselors, setCounselors] = useState([]);
   const [fetchingCounselors, setFetchingCounselors] = useState(true);
+  const [inspectedCounselor, setInspectedCounselor] = useState(null);
   const [pricing, setPricing] = useState(null);
   const [busy, setBusy] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -144,7 +133,6 @@ export default function NewAppointmentScreen() {
   const update = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const buzz = (t) => Haptics.notificationAsync(t).catch(() => {});
 
-  /* ------------------------------ initial data ------------------------------ */
   useEffect(() => {
     (async () => {
       try {
@@ -184,7 +172,6 @@ export default function NewAppointmentScreen() {
         console.error("Failed to load draft:", err);
       }
 
-      // Pre-fill the call number from the client's profile.
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -204,7 +191,6 @@ export default function NewAppointmentScreen() {
     })();
   }, []);
 
-  // Autosave the draft.
   useEffect(() => {
     if (!restored || step === DONE) return;
     AsyncStorage.setItem(DRAFT_KEY, JSON.stringify({ step, form })).catch(
@@ -212,7 +198,6 @@ export default function NewAppointmentScreen() {
     );
   }, [restored, step, form]);
 
-  /* --------------------------------- slots --------------------------------- */
   useEffect(() => {
     if (!form.counselorId || !form.dateStr) {
       setBusy([]);
@@ -247,6 +232,42 @@ export default function NewAppointmentScreen() {
       if (!loadingSlots) update({ slot: null });
     }
   }, [slots, loadingSlots]);
+
+  const filteredCounselors = useMemo(() => {
+    if (!form.reasons?.length) return counselors;
+
+    const scored = counselors.map((c) => {
+      if (!Array.isArray(c.specializations) || !c.specializations.length) {
+        return { counselor: c, matchCount: 0 };
+      }
+      let matchCount = 0;
+      form.reasons.forEach((reason) => {
+        const cleanReason = reason.toLowerCase().trim();
+        const hasMatch = c.specializations.some((spec) => {
+          const cleanSpec = spec.toLowerCase().trim();
+          return (
+            cleanSpec === cleanReason ||
+            cleanSpec.includes(cleanReason) ||
+            cleanReason.includes(cleanSpec)
+          );
+        });
+        if (hasMatch) matchCount++;
+      });
+      return { counselor: c, matchCount };
+    });
+
+    const validMatches = scored.filter((item) => item.matchCount > 0);
+    if (!validMatches.length) return counselors;
+
+    validMatches.sort((a, b) => b.matchCount - a.matchCount);
+    if (form.reasons.length >= 2) {
+      const top = validMatches[0].matchCount;
+      const topTier = validMatches.filter((item) => item.matchCount === top);
+      if (topTier.length === 1) return [topTier[0].counselor];
+    }
+    return validMatches.map((item) => item.counselor);
+  }, [counselors, form.reasons]);
+
   const goTo = (n) => {
     dir.current = n >= step ? 1 : -1;
     setStep(n);
@@ -257,28 +278,60 @@ export default function NewAppointmentScreen() {
     Alert.alert(title, msg);
   };
 
+  const handleSubmit = async () => {
+    try {
+      setSubmitting(true);
+      const result = await submitAppointmentBooking({
+        form,
+        counselor,
+        pricing,
+        draftKey: DRAFT_KEY,
+        loadBusy,
+        onSlotTaken: (latest) => {
+          setBusy(latest);
+          goTo(6);
+        },
+      });
+
+      if (!result.ok) {
+        return fail(result.title, result.message);
+      }
+
+      buzz(Haptics.NotificationFeedbackType.Success);
+      dir.current = 1;
+      setStep(DONE);
+    } catch (err) {
+      console.error("[Booking Submit Error]:", err);
+      buzz(Haptics.NotificationFeedbackType.Error);
+      Alert.alert(
+        "Couldn't complete booking",
+        err?.message || "Something went wrong while starting payment.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleNext = async () => {
     if (submitting) return;
 
     if (step === 1) {
       if (!form.type)
         return fail("Choose a type", "Please select a counseling type.");
-
       try {
         setSubmitting(true);
         const {
           data: { user },
         } = await supabase.auth.getUser();
         if (user) {
-          const nowIso = new Date().toISOString();
           const { data: activeAppts, error } = await supabase
             .from("appointments")
             .select("id, scheduled_end_time, status")
             .eq("client_id", user.id)
             .in("status", ["scheduled", "pending_payment", "rescheduled"])
-            .gt("scheduled_end_time", nowIso);
+            .gt("scheduled_end_time", new Date().toISOString());
 
-          if (!error && activeAppts && activeAppts.length > 0) {
+          if (!error && activeAppts?.length) {
             setSubmitting(false);
             return fail(
               "Active session exists",
@@ -286,8 +339,6 @@ export default function NewAppointmentScreen() {
             );
           }
         }
-      } catch (err) {
-        console.error("Error checking active appointments:", err);
       } finally {
         setSubmitting(false);
       }
@@ -323,7 +374,7 @@ export default function NewAppointmentScreen() {
           "Terms needed",
           "Please agree to the Terms and Conditions.",
         );
-      return submit();
+      return handleSubmit();
     }
     goTo(step + 1);
   };
@@ -347,230 +398,6 @@ export default function NewAppointmentScreen() {
       { text: "Clear", style: "destructive", onPress: resetAll },
     ]);
 
-  /* -------------------------------- submit -------------------------------- */
-  const submit = async () => {
-    try {
-      setSubmitting(true);
-
-      let {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
-
-      if (userError || !user) {
-        const refreshed = await supabase.auth.refreshSession();
-        user = refreshed.data?.user ?? null;
-        userError = refreshed.error ?? null;
-      }
-
-      if (userError || !user) {
-        return fail(
-          "Sign in required",
-          userError?.message || "Your session expired. Please sign in again.",
-        );
-      }
-
-      const {
-        data: { session },
-        error: sessionError,
-      } = await supabase.auth.getSession();
-
-      if (sessionError || !session?.access_token) {
-        return fail(
-          "Session missing",
-          "Could not verify your login token. Please sign out and sign in again.",
-        );
-      }
-
-      const start = atMinutes(form.dateStr, form.slot);
-      const end = addMinutes(start, form.duration);
-
-      const latest = await loadBusy(form.counselorId, form.dateStr);
-      if (latest.some((x) => start < x.end && end > x.start)) {
-        setBusy(latest);
-        goTo(6);
-        return fail(
-          "Time just taken",
-          "Someone booked that time. Please pick another.",
-        );
-      }
-
-      const amountToCharge = pricing?.amount ? Number(pricing.amount) : 2000;
-      const currencyCode = pricing?.currency || "KES";
-
-      if (!Number.isFinite(amountToCharge) || amountToCharge <= 0) {
-        return fail(
-          "Pricing unavailable",
-          "Session fee is not configured properly right now.",
-        );
-      }
-
-      const bookingPayload = {
-        counselor_id: form.counselorId,
-        counseling_type: form.type,
-        reasons: form.reasons,
-        other_reason: form.reasons.includes("Other")
-          ? form.otherReason.trim()
-          : null,
-        session_goals: form.goals.trim(),
-        had_therapy_before: form.therapy,
-        agreed_terms: form.agreed,
-        payment_amount: amountToCharge,
-        currency: currencyCode,
-        scheduled_start_time: start.toISOString(),
-        scheduled_end_time: end.toISOString(),
-        duration_minutes: form.duration,
-        session_mode: form.mode,
-        client_call_phone: form.mode === "phone" ? form.callPhone.trim() : null,
-      };
-
-      const { data: checkout, error: checkoutError } =
-        await supabase.functions.invoke("smooth-service", {
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-          },
-          body: {
-            kind: "appointment",
-            booking: bookingPayload,
-          },
-        });
-
-      if (checkoutError || !checkout?.authorization_url) {
-        let readableError =
-          checkout?.error ||
-          checkoutError?.message ||
-          "Could not initialize Paystack payment.";
-
-        if (checkoutError?.context) {
-          try {
-            const rawText = await checkoutError.context.text();
-            console.error("[Checkout Error] Raw server response:", rawText);
-            if (rawText) {
-              try {
-                const parsed = JSON.parse(rawText);
-                readableError = parsed?.error || parsed?.message || rawText;
-              } catch {
-                readableError = rawText;
-              }
-            }
-          } catch (readErr) {
-            console.error(
-              "[Checkout Error] Failed to read error context:",
-              readErr,
-            );
-          }
-        }
-
-        throw new Error(readableError);
-      }
-
-      const redirectUrl = "nextstephub://payment-return";
-
-      const authResult = await WebBrowser.openAuthSessionAsync(
-        checkout.authorization_url,
-        redirectUrl,
-      );
-
-      console.log("[Paystack Browser Result]:", authResult);
-
-      let confirmedAppt = null;
-      for (let attempt = 0; attempt < 20; attempt++) {
-        const { data: row, error: pollErr } = await supabase
-          .from("appointments")
-          .select("id, status, payment_status, mpesa_transaction_reference")
-          .eq("client_id", user.id)
-          .eq("scheduled_start_time", start.toISOString())
-          .maybeSingle();
-
-        if (pollErr) {
-          console.error("[Booking Poll] Error checking appointment:", pollErr);
-        }
-
-        if (
-          row &&
-          (row.payment_status === "completed" || row.payment_status === "paid")
-        ) {
-          confirmedAppt = row;
-          break;
-        }
-
-        if (attempt < 19) {
-          await new Promise((resolve) => setTimeout(resolve, 2000));
-        }
-      }
-
-      if (!confirmedAppt) {
-        return fail(
-          "Payment not completed",
-          "No appointment was booked because payment was not completed or confirmed.",
-        );
-      }
-
-      const how = form.mode === "phone" ? "phone" : "online";
-      await createNotification({
-        recipientId: form.counselorId,
-        type: NOTIFICATION_TYPES.NEW_APPOINTMENT,
-        title: "New Appointment Booked",
-        body: `A new ${form.duration}-minute ${form.type} ${how} session has been booked with you.`,
-      });
-      await notifyAdmins({
-        type: NOTIFICATION_TYPES.NEW_APPOINTMENT_ADMIN,
-        title: "New Appointment Created",
-        body: `A new ${form.type} session was booked.`,
-      });
-
-      const { data: me } = await supabase
-        .from("profiles")
-        .select("first_name, surname")
-        .eq("id", user.id)
-        .maybeSingle();
-      const clientName =
-        [me?.first_name, me?.surname].filter(Boolean).join(" ") || "Client";
-      const counselorName = counselor
-        ? [counselor.first_name, counselor.surname].filter(Boolean).join(" ")
-        : "your counselor";
-
-      if (user.email) {
-        sendEmail({
-          to: user.email,
-          ...clientBookingEmail({
-            clientName: me?.first_name || "there",
-            counselorName,
-            counselingType: form.type,
-            startTime: start.toISOString(),
-            paid: true,
-          }),
-        });
-      }
-      if (counselor?.email) {
-        sendEmail({
-          to: counselor.email,
-          ...counselorBookingEmail({
-            counselorName: counselor.first_name || "there",
-            clientName,
-            counselingType: form.type,
-            startTime: start.toISOString(),
-          }),
-        });
-      }
-
-      await AsyncStorage.removeItem(DRAFT_KEY).catch(() => {});
-      buzz(Haptics.NotificationFeedbackType.Success);
-      dir.current = 1;
-      setStep(DONE);
-    } catch (err) {
-      console.error("[Booking Submit Error]:", err);
-      buzz(Haptics.NotificationFeedbackType.Error);
-      Alert.alert(
-        "Couldn't complete booking",
-        err?.message || "Something went wrong while starting payment.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  /* --------------------------------- render --------------------------------- */
   const progress = useSharedValue(0);
   useEffect(() => {
     progress.set(withTiming(Math.min(step, TOTAL) / TOTAL, { duration: 350 }));
@@ -581,7 +408,7 @@ export default function NewAppointmentScreen() {
   const currency = pricing?.currency || "KES";
   const [title, subtitle] = META[step] || [];
 
-  const body = () => {
+  const renderStep = () => {
     switch (step) {
       case 1:
         return <TypeStep form={form} update={update} />;
@@ -607,6 +434,7 @@ export default function NewAppointmentScreen() {
             fetching={fetchingCounselors}
             form={form}
             update={update}
+            onInspectCounselor={(c) => setInspectedCounselor(c)}
           />
         );
       case 6:
@@ -641,54 +469,6 @@ export default function NewAppointmentScreen() {
     }
   };
 
-  const filteredCounselors = useMemo(() => {
-    if (!form.reasons || form.reasons.length === 0) return counselors;
-
-    const totalReasons = form.reasons.length;
-
-    const scored = counselors.map((c) => {
-      if (!Array.isArray(c.specializations) || c.specializations.length === 0) {
-        return { counselor: c, matchCount: 0 };
-      }
-
-      let matchCount = 0;
-      form.reasons.forEach((reason) => {
-        const cleanReason = reason.toLowerCase().trim();
-        const hasMatch = c.specializations.some((spec) => {
-          const cleanSpec = spec.toLowerCase().trim();
-          return (
-            cleanSpec === cleanReason ||
-            cleanSpec.includes(cleanReason) ||
-            cleanReason.includes(cleanSpec)
-          );
-        });
-        if (hasMatch) matchCount++;
-      });
-
-      return { counselor: c, matchCount };
-    });
-
-    const validMatches = scored.filter((item) => item.matchCount > 0);
-
-    if (validMatches.length === 0) {
-      return counselors;
-    }
-
-    validMatches.sort((a, b) => b.matchCount - a.matchCount);
-
-    const highestMatchCount = validMatches[0].matchCount;
-
-    if (totalReasons >= 2) {
-      const topTierMatches = validMatches.filter(
-        (item) => item.matchCount === highestMatchCount,
-      );
-      if (topTierMatches.length === 1) {
-        return [topTierMatches[0].counselor];
-      }
-    }
-    return validMatches.map((item) => item.counselor);
-  }, [counselors, form.reasons]);
-
   return (
     <SafeAreaView style={b.root} edges={["top", "bottom"]}>
       <KeyboardAvoidingView
@@ -697,7 +477,6 @@ export default function NewAppointmentScreen() {
         keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
       >
         <View style={b.max}>
-          {/* Header */}
           <View style={b.header}>
             <PressableScale
               haptic
@@ -738,7 +517,6 @@ export default function NewAppointmentScreen() {
             </View>
           )}
 
-          {/* Step content */}
           <ScrollView
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
@@ -757,11 +535,10 @@ export default function NewAppointmentScreen() {
                   <Text style={b.subtitle}>{subtitle}</Text>
                 </>
               )}
-              {body()}
+              {renderStep()}
             </Animated.View>
           </ScrollView>
 
-          {/* Footer */}
           {step < DONE && (
             <View style={b.footer}>
               {step > 1 && (
@@ -801,38 +578,19 @@ export default function NewAppointmentScreen() {
         </View>
       </KeyboardAvoidingView>
 
-      {/* Terms modal */}
-      <Modal
-        visible={showTerms}
-        animationType="fade"
-        transparent
-        onRequestClose={() => setShowTerms(false)}
-      >
-        <View style={b.overlay}>
-          <View style={b.modal}>
-            <Text style={b.modalTitle}>Terms and Conditions</Text>
-            <ScrollView>
-              <Text style={b.modalBody}>
-                1. Nature of services: Online or phone counseling and coaching,
-                delivered via Zoom, Google Meet or a phone call.{"\n\n"}
-                2. Not an emergency service: We do not provide medical or
-                psychiatric emergency intervention.
-                {"\n\n"}
-                3. Confidentiality: Sessions are confidential except where there
-                is a risk of harm or legal compulsion under Kenyan law.{"\n\n"}
-                4. Data protection: Your information is handled under the Data
-                Protection Act, 2019 (Kenya).
-              </Text>
-            </ScrollView>
-            <TouchableOpacity
-              style={[b.btn, b.btnMain, { flex: 0, marginTop: 16 }]}
-              onPress={() => setShowTerms(false)}
-            >
-              <Text style={b.btnMainText}>I understand</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      <TermsModal visible={showTerms} onClose={() => setShowTerms(false)} />
+
+      <CounselorProfileModal
+        counselor={inspectedCounselor}
+        price={price}
+        currency={currency}
+        onClose={() => setInspectedCounselor(null)}
+        onSelectAndContinue={(c) => {
+          update({ counselorId: c.id, dateStr: "", slot: null });
+          setInspectedCounselor(null);
+          goTo(6);
+        }}
+      />
     </SafeAreaView>
   );
 }

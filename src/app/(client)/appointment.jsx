@@ -368,6 +368,14 @@ export default function AppointmentScreen() {
           />
           <View style={styles.alertDot} />
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.iconBtn}
+          onPress={() => router.push("/appointments/newAppointments")}
+          activeOpacity={0.78}
+        >
+          <Ionicons name="add-outline" size={19} color={PALETTE.support} />
+        </TouchableOpacity>
       </View>
 
       <ScrollView
