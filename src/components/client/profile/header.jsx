@@ -241,7 +241,15 @@ export default function ProfileHeader({
   return (
     <View style={styles.heroBlock}>
       <View style={styles.avatarFloatWrap}>
-        <View style={{ position: "relative" }}>
+        <View
+          style={{
+            position: "relative",
+            width: 88,
+            height: 88,
+            zIndex: 20,
+            elevation: 20,
+          }}
+        >
           <TouchableOpacity
             style={styles.avatarRing}
             onPress={onAvatarPress}
@@ -265,8 +273,8 @@ export default function ProfileHeader({
           <TouchableOpacity
             style={{
               position: "absolute",
-              right: 0,
-              bottom: 0,
+              right: 2,
+              bottom: 2,
               width: 30,
               height: 30,
               borderRadius: 15,
@@ -275,6 +283,8 @@ export default function ProfileHeader({
               borderColor: PROFILE_PALETTE.surface,
               alignItems: "center",
               justifyContent: "center",
+              zIndex: 25,
+              elevation: 25,
             }}
             onPress={onCameraPress}
             activeOpacity={0.85}

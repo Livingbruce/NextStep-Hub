@@ -21,7 +21,6 @@ export const screenStyles = StyleSheet.create({
     flex: 1,
     backgroundColor: PROFILE_PALETTE.cream,
   },
-  // Solid warm white sheet with rounded top corners covering the content below the card
   warmSheet: {
     width: "100%",
     backgroundColor: PROFILE_PALETTE.cream,
@@ -140,19 +139,18 @@ export const headerStyles = StyleSheet.create({
     justifyContent: "center",
   },
 
-  // Hero card & protruding avatar
   heroBlock: {
     width: "100%",
     maxWidth: 680,
     alignSelf: "center",
     paddingTop: 22,
     zIndex: 2,
-    elevation: 0,
+    elevation: 16,
   },
   avatarFloatWrap: {
     alignItems: "center",
-    zIndex: 14,
-    elevation: 14,
+    zIndex: 20,
+    elevation: 20,
   },
   avatarRing: {
     width: 88,
