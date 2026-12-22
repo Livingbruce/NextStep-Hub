@@ -26,7 +26,14 @@ function getInitials(name = "Counselor") {
   return "C";
 }
 
-function getStatusMeta(variant) {
+function getStatusMeta(variant, isMissed = false) {
+  if (isMissed) {
+    return {
+      label: "Missed",
+      badgeStyle: styles.statusBadgeCanceled,
+      textStyle: styles.statusTextCanceled,
+    };
+  }
   if (variant === "completed") {
     return {
       label: "Completed",
@@ -212,8 +219,11 @@ export default function AppointmentCard({
   }
 
   const activeVariant = item.variant || variant;
+  const isMissed = Boolean(item.isMissed);
+  const counselorMissed =
+    activeVariant === "completed" && isMissed && item.missedBy === "counselor";
   const isVideo = item.mode === "video" || item.isVirtual === true;
-  const statusMeta = getStatusMeta(activeVariant);
+  const statusMeta = getStatusMeta(activeVariant, isMissed);
   const canOpenInfoOnCardPress =
     (activeVariant === "upcoming" || activeVariant === "completed") &&
     typeof onCardPress === "function";
@@ -247,12 +257,19 @@ export default function AppointmentCard({
           onPress: () => onJoinCall(item),
         }
       : activeVariant === "completed"
-        ? {
-            label: "Leave a review",
-            filled: true,
-            disabled: false,
-            onPress: () => onLeaveReview(item),
-          }
+        ? counselorMissed
+          ? {
+              label: "Reschedule",
+              filled: true,
+              disabled: false,
+              onPress: () => onReschedule(item),
+            }
+          : {
+              label: "Leave a review",
+              filled: true,
+              disabled: false,
+              onPress: () => onLeaveReview(item),
+            }
         : {
             label: "Rebook Session",
             filled: true,

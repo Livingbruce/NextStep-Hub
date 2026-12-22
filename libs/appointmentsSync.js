@@ -22,6 +22,8 @@ const CANCELED_STATUSES = new Set([
   "no_show",
 ]);
 
+const PAST_GRACE_MS = 5 * 60 * 1000;
+
 const EMPTY_GROUPS = {
   upcoming: [],
   completed: [],
@@ -162,11 +164,74 @@ export async function verifyAppointmentsAuth(preferredUserId = null) {
   }
 }
 
-function classifyVariant(status) {
-  const normalized = String(status || "").toLowerCase();
-  if (COMPLETED_STATUSES.has(normalized)) return "completed";
-  if (CANCELED_STATUSES.has(normalized)) return "canceled";
-  return "upcoming";
+function detectMissedBy(apt) {
+  const status = String(apt?.status || "").toLowerCase();
+  const role = String(apt?.action_by_role || "").toLowerCase();
+  const reason = String(apt?.action_reason || "").toLowerCase();
+
+  if (status === "cancelled_by_counselor") return "counselor";
+  if (status === "cancelled_by_client") return "client";
+
+  if (
+    status === "no_show" ||
+    status === "missed" ||
+    status === "not_attended"
+  ) {
+    if (role === "counselor" || reason.includes("counselor"))
+      return "counselor";
+    return "client";
+  }
+
+  return null;
+}
+
+function roleIsClient(apt) {
+  const role = String(apt?.action_by_role || "").toLowerCase();
+  const reason = String(apt?.action_reason || "").toLowerCase();
+  return (
+    role === "client" ||
+    reason.includes("client did not pick") ||
+    reason.includes("client no-show") ||
+    reason.includes("client missed")
+  );
+}
+
+function classifyAppointment(apt, nowMs = Date.now()) {
+  const rawStatus = String(apt?.status || "").toLowerCase();
+  const missedBy = detectMissedBy(apt);
+
+  if (COMPLETED_STATUSES.has(rawStatus)) {
+    return {
+      variant: "completed",
+      isMissed: Boolean(missedBy),
+      missedBy,
+    };
+  }
+
+  if (CANCELED_STATUSES.has(rawStatus)) {
+    if (missedBy === "counselor") {
+      return { variant: "completed", isMissed: true, missedBy: "counselor" };
+    }
+    return {
+      variant: "canceled",
+      isMissed: missedBy === "client",
+      missedBy: missedBy === "client" ? "client" : null,
+    };
+  }
+
+  const endMs = apt?.scheduled_end_time
+    ? new Date(apt.scheduled_end_time).getTime()
+    : NaN;
+
+  if (!Number.isNaN(endMs) && nowMs > endMs + PAST_GRACE_MS) {
+    const inferredMissedBy = roleIsClient(apt) ? "client" : "counselor";
+    if (inferredMissedBy === "client") {
+      return { variant: "canceled", isMissed: true, missedBy: "client" };
+    }
+    return { variant: "completed", isMissed: true, missedBy: "counselor" };
+  }
+
+  return { variant: "upcoming", isMissed: false, missedBy: null };
 }
 
 function formatCounselorName(counselor) {
@@ -237,7 +302,7 @@ function formatAmountPaid(apt) {
 }
 
 export function mapAppointmentRecord(apt, nowMs = Date.now(), liveMap = {}) {
-  const variant = classifyVariant(apt.status);
+  const { variant, isMissed, missedBy } = classifyAppointment(apt, nowMs);
   const isVideo = apt.session_mode !== "phone";
   const counselorName = formatCounselorName(apt.counselor);
   const isLive = Boolean(liveMap?.[apt.id] ?? apt.call_status === "live");
@@ -257,6 +322,8 @@ export function mapAppointmentRecord(apt, nowMs = Date.now(), liveMap = {}) {
     id: apt.id,
     raw: apt,
     variant,
+    isMissed,
+    missedBy,
     counselorName,
     counselorAvatar: apt.counselor?.avatar_url || null,
     counselorRole: apt.counseling_type || "Licensed Counselor",
@@ -269,13 +336,18 @@ export function mapAppointmentRecord(apt, nowMs = Date.now(), liveMap = {}) {
       apt.scheduled_start_time,
       apt.scheduled_end_time,
     ),
-    statusLabel:
-      variant === "completed"
+    statusLabel: isMissed
+      ? "Missed"
+      : variant === "completed"
         ? "Completed"
         : variant === "canceled"
           ? "Canceled"
           : "Upcoming",
-    statusDetail: String(apt.status || "").replace(/_/g, " "),
+    statusDetail: isMissed
+      ? missedBy === "counselor"
+        ? "Missed (counselor did not call)"
+        : "Missed (client did not pick up)"
+      : String(apt.status || "").replace(/_/g, " "),
     notes,
     amountPaid: formatAmountPaid(apt),
     canJoin:
@@ -325,6 +397,7 @@ export async function syncAppointmentsListSlice(userId, liveMap = {}) {
         payment_amount,
         currency,
         action_reason,
+        action_by_role,
         call_status,
         session_mode,
         counselor:counselor_id (
