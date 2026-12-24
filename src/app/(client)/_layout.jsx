@@ -478,6 +478,7 @@ export default function ClientTabsLayout() {
         />
         <Tabs.Screen name="programs/[id]" options={{ href: null }} />
         <Tabs.Screen name="programs/regPrograms" options={{ href: null }} />
+        <Tabs.Screen name="resources/books/[id]" />
       </Tabs>
     </View>
   );

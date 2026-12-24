@@ -33,7 +33,7 @@ export default function ResourceLibrarySection({
         : String(item.priceLabel || "").replace(/[^0-9]/g, "");
 
       router.push({
-        pathname: "/(client)/resources/books/[id]",
+        pathname: "(client)/resources/books/[id]",
         params: {
           id: item.id,
           title: item.title,

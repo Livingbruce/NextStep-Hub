@@ -1,0 +1,416 @@
+import { StyleSheet } from "react-native";
+
+export const BOOK_PALETTE = {
+  bg: "#F7FAF8",
+  surface: "#FFFFFF",
+  green: "#2E7D6B",
+  greenDark: "#215E50",
+  greenSoft: "#E5F0EC",
+  greenTint: "#DCECE6",
+  ink: "#15221E",
+  muted: "#5F706A",
+  border: "#DCE6E2",
+  amber: "#E67E22",
+  amberSoft: "#FFF1E5",
+  gold: "#F2A900",
+  white: "#FFFFFF",
+};
+
+export const bookStyles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: BOOK_PALETTE.bg,
+  },
+
+  // Top decorative wave & header
+  topWaveWrap: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 150,
+    overflow: "hidden",
+    pointerEvents: "none",
+  },
+  waveCirclePrimary: {
+    position: "absolute",
+    top: -90,
+    left: -70,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: "#CBE3DA",
+    opacity: 0.7,
+  },
+  waveCircleSecondary: {
+    position: "absolute",
+    top: -120,
+    left: 40,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: "#DCEEE7",
+    opacity: 0.65,
+  },
+  headerBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 10,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  circleIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255, 255, 255, 0.92)",
+    borderWidth: 1,
+    borderColor: BOOK_PALETTE.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 36,
+    gap: 16,
+  },
+
+  // Hero row: Book cover + Meta
+  heroRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 14,
+  },
+  coverStage: {
+    width: 142,
+    flexShrink: 0,
+    flexDirection: "row",
+    alignItems: "stretch",
+  },
+  spineBar: {
+    width: 14,
+    borderTopLeftRadius: 6,
+    borderBottomLeftRadius: 6,
+    backgroundColor: "#3D6C67",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+  },
+  spineText: {
+    color: "#E8F3F0",
+    fontSize: 7.5,
+    fontWeight: "700",
+    letterSpacing: 0.8,
+    transform: [{ rotate: "-90deg" }],
+    width: 140,
+    textAlign: "center",
+  },
+  coverCard: {
+    flex: 1,
+    height: 204,
+    borderTopRightRadius: 8,
+    borderBottomRightRadius: 8,
+    overflow: "hidden",
+    backgroundColor: "#75A19C",
+    borderWidth: 1,
+    borderColor: "#C8D8D3",
+    shadowColor: "#0F241E",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  coverImage: {
+    width: "100%",
+    height: "100%",
+  },
+
+  heroMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  typePill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: BOOK_PALETTE.greenSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginBottom: 2,
+  },
+  typePillText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: BOOK_PALETTE.green,
+  },
+  bookTitle: {
+    fontSize: 25,
+    fontWeight: "800",
+    color: BOOK_PALETTE.ink,
+    lineHeight: 29,
+    letterSpacing: -0.4,
+  },
+  bookSubtitle: {
+    fontSize: 13.5,
+    fontStyle: "italic",
+    color: BOOK_PALETTE.muted,
+    lineHeight: 18,
+  },
+
+  // Stats strip
+  statsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 6,
+    paddingVertical: 4,
+  },
+  statCol: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+  },
+  statDivider: {
+    width: 1,
+    height: 36,
+    backgroundColor: BOOK_PALETTE.border,
+  },
+  statRatingTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  statValue: {
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: BOOK_PALETTE.ink,
+  },
+  statLabel: {
+    fontSize: 10.5,
+    color: BOOK_PALETTE.muted,
+    textAlign: "center",
+    lineHeight: 13,
+  },
+
+  // Author row
+  authorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 6,
+  },
+  authorAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: BOOK_PALETTE.greenSoft,
+  },
+  authorText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: BOOK_PALETTE.ink,
+  },
+
+  // Summary card
+  card: {
+    backgroundColor: BOOK_PALETTE.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: BOOK_PALETTE.border,
+    padding: 16,
+    shadowColor: "#10241E",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
+  },
+  summaryHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 8,
+  },
+  summaryTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: BOOK_PALETTE.ink,
+    flex: 1,
+  },
+  summaryBody: {
+    fontSize: 13.5,
+    lineHeight: 20.5,
+    color: "#33443E",
+  },
+  readMoreRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 8,
+    alignSelf: "flex-start",
+  },
+  readMoreText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: BOOK_PALETTE.green,
+  },
+
+  // Pricing & CTA card
+  pricingCard: {
+    backgroundColor: BOOK_PALETTE.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: BOOK_PALETTE.border,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 8,
+    shadowColor: "#10241E",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
+  },
+  pricingTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  priceGroup: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    flexWrap: "wrap",
+    gap: 6,
+    flex: 1,
+  },
+  priceCurrent: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: BOOK_PALETTE.ink,
+    letterSpacing: -0.3,
+  },
+  priceOriginal: {
+    fontSize: 12.5,
+    color: BOOK_PALETTE.muted,
+    textDecorationLine: "line-through",
+  },
+  saveBadge: {
+    backgroundColor: BOOK_PALETTE.amberSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  saveBadgeText: {
+    fontSize: 10.5,
+    fontWeight: "700",
+    color: BOOK_PALETTE.amber,
+  },
+  buyBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: BOOK_PALETTE.green,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 14,
+    flexShrink: 0,
+  },
+  buyBtnText: {
+    fontSize: 14.5,
+    fontWeight: "800",
+    color: BOOK_PALETTE.white,
+  },
+  accessFootnote: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  accessFootnoteText: {
+    fontSize: 12,
+    color: BOOK_PALETTE.muted,
+  },
+
+  // Mode segmented bar (Read / Watch / Listen)
+  modeBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: BOOK_PALETTE.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: BOOK_PALETTE.border,
+    padding: 6,
+    gap: 4,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 13,
+  },
+  modeTabActive: {
+    backgroundColor: BOOK_PALETTE.green,
+  },
+  modeTabText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: BOOK_PALETTE.ink,
+  },
+  modeTabTextActive: {
+    color: BOOK_PALETTE.white,
+  },
+
+  // Accordion card
+  accordionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  accordionLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  infoBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: BOOK_PALETTE.green,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  accordionTitle: {
+    fontSize: 15.5,
+    fontWeight: "800",
+    color: BOOK_PALETTE.ink,
+  },
+  accordionSubRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 10,
+  },
+  accordionSubText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: BOOK_PALETTE.muted,
+  },
+  accordionBody: {
+    marginTop: 10,
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#33443E",
+  },
+});
