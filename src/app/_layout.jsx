@@ -48,7 +48,7 @@ const AuthContext = createContext({
 
 export const useAuth = () => useContext(AuthContext);
 
-function StatusBarGuard({ show }) {
+function StatusBarGuard({ show, isResourcesHub }) {
   const insets = useSafeAreaInsets();
 
   if (!show || insets.top === 0) return null;
@@ -62,7 +62,7 @@ function StatusBarGuard({ show }) {
         left: 0,
         right: 0,
         height: insets.top,
-        backgroundColor: "#F8FAFC",
+        backgroundColor: isResourcesHub ? "#2F5D50" : "#F8FAFC",
         zIndex: 1000,
       }}
     />
@@ -70,7 +70,7 @@ function StatusBarGuard({ show }) {
 }
 
 /**
- * Adds a timeout to Supabase requests.
+- Adds a timeout to Supabase requests.
  */
 function withTimeout(promise, label, timeout = SESSION_CHECK_TIMEOUT) {
   return new Promise((resolve, reject) => {
@@ -91,7 +91,7 @@ function withTimeout(promise, label, timeout = SESSION_CHECK_TIMEOUT) {
 }
 
 /**
- * Validate the access token with Supabase and retrieve the real profile.
+- Validate the access token with Supabase and retrieve the real profile.
  */
 async function getVerifiedUser(session) {
   if (!session?.access_token || !session?.user?.id) {
@@ -194,6 +194,9 @@ export default function RootLayout() {
   const mountedRef = useRef(true);
   const authCheckIdRef = useRef(0);
 
+  const isResourcesHub =
+    segments[0] === "(client)" && segments[1] === "programs";
+
   useEffect(() => {
     mountedRef.current = true;
 
@@ -209,7 +212,7 @@ export default function RootLayout() {
   }, []);
 
   /**
-   * 1. Restore and validate the existing Supabase session.
+- 1. Restore and validate the existing Supabase session.
    */
   useEffect(() => {
     let active = true;
@@ -268,7 +271,7 @@ export default function RootLayout() {
   }, [navigationState?.key]);
 
   /**
-   * 2. Listen for login, logout, token refresh, and account changes.
+- 2. Listen for login, logout, token refresh, and account changes.
    */
   useEffect(() => {
     let active = true;
@@ -308,7 +311,7 @@ export default function RootLayout() {
   }, []);
 
   /**
-   * 3. Monitor actual database changes to approval/suspension.
+- 3. Monitor actual database changes to approval/suspension.
    */
   useEffect(() => {
     if (!user?.id || user.role === "client") return;
@@ -357,7 +360,7 @@ export default function RootLayout() {
   }, [user?.id, user?.role]);
 
   /**
-   * 4. Central navigation guard.
+- 4. Central navigation guard.
    */
   useEffect(() => {
     if (!isSessionRestored || !navigationState?.key) return;
@@ -473,7 +476,7 @@ export default function RootLayout() {
   }, []);
 
   /**
-   * 6. Logout.
+- 6. Logout.
    */
   const logout = async () => {
     const loggingOutUserId = user?.id;
@@ -513,7 +516,7 @@ export default function RootLayout() {
   };
 
   /**
-   * 7. Manually refresh approval/suspension status.
+- 7. Manually refresh approval/suspension status.
    */
   const checkStatus = useCallback(async () => {
     const {
@@ -545,7 +548,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar
-        style={!isStartupDone || segments[0] === "(auth)" ? "light" : "dark"}
+        style={
+          !isStartupDone || segments[0] === "(auth)" || isResourcesHub
+            ? "light"
+            : "dark"
+        }
         translucent
       />
 
@@ -573,6 +580,7 @@ export default function RootLayout() {
 
                 <StatusBarGuard
                   show={segments[0] !== "(auth)" && isStartupDone}
+                  isResourcesHub={isResourcesHub}
                 />
 
                 <MiniCallBar />

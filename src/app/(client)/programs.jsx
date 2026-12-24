@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-
 import {
   Alert,
   KeyboardAvoidingView,
@@ -9,90 +8,64 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
-  Text,
-  useWindowDimensions,
-  View,
+  Text
 } from "react-native";
-
-import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { supabase } from "../../../libs/supabase";
-
-import useJoinSession from "../../components/call/useJoinSession";
-import AnimatedTabs from "../../components/client/appointments/AnimatedTabs";
-import PressableScale from "../../components/client/appointments/PressableScale";
-
-import { SECTORS } from "../../components/client/careerSectors";
-import { POST_CAMPUS_MODULES } from "../../components/client/postUni";
-import { PATHWAYS } from "../../components/client/preUni";
-import { PROGRAMS } from "../../components/client/Programs";
-
-import CategoryCard from "../../components/client/programs/CategoryCard";
-import EnrolledCard from "../../components/client/programs/EnrolledCard";
-import ProgramsSkeleton from "../../components/client/programs/ProgramSkeleton";
-
-import { isProgramOver } from "../../components/counselor/programs/schedule";
-
-import useProgramSync from "../../hooks/useProgramSync";
-
 import { useCall } from "../../context/CallContext";
-import { pg } from "../../styles/(client)/programsUi";
+import useProgramSync from "../../hooks/useProgramSync";
 import { useAuth } from "../_layout";
 
-const GAP = 16;
-const MAX_CONTENT = 1000;
-const H_PADDING = 20;
+import useJoinSession from "../../components/call/useJoinSession";
+import PressableScale from "../../components/client/appointments/PressableScale";
 
-const MODULE_COUNTS = {
-  career: SECTORS.length,
-  preCampus: PATHWAYS.length,
-  postCampus: POST_CAMPUS_MODULES.length,
-};
+import MyRegistrationsSection from "../../components/client/resources/MyRegistrationsSection";
+import OurProgramsSection from "../../components/client/resources/OurProgramsSection";
+import ResourceLibrarySection from "../../components/client/resources/ResourceLibrarySection";
+import ResourcesHeader from "../../components/client/resources/ResourcesHeader";
+import UpcomingEventsSection from "../../components/client/resources/UpcomingEventsSection";
+import {
+  CATEGORIES,
+  PROGRAMS as DEMO_PROGRAMS,
+  LIBRARY_ITEMS,
+} from "../../data/client/resources/resources";
+import { resourcesStyles as styles } from "../../styles/(client)/programs";
+import { pg } from "../../styles/(client)/programsUi";
 
 export default function ProgramsScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { width } = useWindowDimensions();
+  const join = useJoinSession();
+  const { session } = useCall();
 
+  // Supabase enrollment state (kept for sync/refresh parity)
   const [enrolled, setEnrolled] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
-  const [activeTab, setActiveTab] = useState("mine");
+
+  // Resources hub filter state
+  const [query, setQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("All");
 
   const hasLoaded = useRef(false);
 
-  const join = useJoinSession();
-  const { session } = useCall();
+  const normalizedQuery = query.trim().toLowerCase();
+  const isVerticalLayout =
+    selectedCategory !== "All" || normalizedQuery.length > 0;
 
-  // Responsive grid:
-  const columns = width >= 720 ? 2 : 1;
+  const fetchMyPrograms = useCallback(async () => {
+    if (!user?.id) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
 
-  const contentWidth = Math.min(width, MAX_CONTENT) - H_PADDING * 2;
-
-  const itemWidth = columns === 1 ? "100%" : (contentWidth - GAP) / columns;
-
-  // Fetch enrolled programs whenever this screen gains focus.
-  useFocusEffect(
-    useCallback(() => {
-      if (user?.id) {
-        fetchMyPrograms();
-      } else {
-        setLoading(false);
-      }
-    }, [user?.id]),
-  );
-
-  useProgramSync(user?.id, fetchMyPrograms);
-
-  // Fetch the client's enrolled programs.
-  const fetchMyPrograms = async () => {
     try {
       if (!hasLoaded.current) {
         setLoading(true);
       }
-
       setError(false);
 
       const { data, error: err } = await supabase
@@ -133,13 +106,6 @@ export default function ProgramsScreen() {
         .filter((r) => r.program);
 
       setEnrolled(list);
-
-      // First load: if the client has no enrolled programs,
-      // open the Explore tab automatically.
-      if (!hasLoaded.current && list.length === 0) {
-        setActiveTab("explore");
-      }
-
       hasLoaded.current = true;
     } catch (e) {
       console.error("Error fetching my programs:", e);
@@ -148,39 +114,41 @@ export default function ProgramsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [user?.id]);
 
-  // Pull-to-refresh.
+  useFocusEffect(
+    useCallback(() => {
+      fetchMyPrograms();
+    }, [fetchMyPrograms]),
+  );
+
+  useProgramSync(user?.id, fetchMyPrograms);
+
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     fetchMyPrograms();
-  }, [user?.id]);
+  }, [fetchMyPrograms]);
 
-  // Handle opening a program's venue, external link or in-app call.
   const handleOpenAction = async (program) => {
     if (!program) return;
 
     const type = program.location_type;
     const details = program.location_details;
 
-    // Physical programs.
     if (type === "physical") {
       Alert.alert(
         "Venue details",
         details || "The venue has not been provided yet.",
       );
-
       return;
     }
 
-    // External virtual programs.
     if (type === "virtual") {
       if (!details) {
         Alert.alert(
           "Meeting link unavailable",
           "The counselor has not added a meeting link yet.",
         );
-
         return;
       }
 
@@ -196,11 +164,9 @@ export default function ProgramsScreen() {
           "Could not open the external meeting link.",
         );
       }
-
       return;
     }
 
-    // In-app audio and video programs.
     if (type === "in_app_video" || type === "in_app_audio") {
       if (!program.id) return;
 
@@ -215,153 +181,68 @@ export default function ProgramsScreen() {
     }
   };
 
-  // Open the full program details screen.
-  const openDetails = (program) => {
-    router.push({
-      pathname: "programs/regPrograms",
-      params: {
-        programId: program.id,
-      },
+  const filteredDemoPrograms = useMemo(() => {
+    if (!normalizedQuery) return DEMO_PROGRAMS;
+    return DEMO_PROGRAMS.filter(
+      (item) =>
+        item.title.toLowerCase().includes(normalizedQuery) ||
+        item.description.toLowerCase().includes(normalizedQuery) ||
+        item.tag.toLowerCase().includes(normalizedQuery),
+    );
+  }, [normalizedQuery]);
+
+  const filteredLibrary = useMemo(() => {
+    return LIBRARY_ITEMS.filter((item) => {
+      const matchesCategory =
+        selectedCategory === "All" ||
+        (selectedCategory === "Books & Materials" && item.type === "book") ||
+        (selectedCategory === "Audio & Video" &&
+          (item.type === "audio" || item.type === "video"));
+
+      const matchesQuery =
+        !normalizedQuery ||
+        item.title.toLowerCase().includes(normalizedQuery) ||
+        item.badge.toLowerCase().includes(normalizedQuery);
+
+      return matchesCategory && matchesQuery;
     });
-  };
+  }, [selectedCategory, normalizedQuery]);
 
-  // Classify enrolled programs using their actual schedule.
-  const { upcoming, past } = useMemo(() => {
-    const now = Date.now();
+  const showPrograms =
+    selectedCategory === "All" || selectedCategory === "Programs";
+  const showEvents =
+    selectedCategory === "All" || selectedCategory === "Events";
+  const showRegistrations =
+    selectedCategory === "All" || selectedCategory === "Events";
+  const showLibrary =
+    selectedCategory === "All" ||
+    selectedCategory === "Books & Materials" ||
+    selectedCategory === "Audio & Video";
 
-    const up = [];
-    const pa = [];
+  const notifyAction = (title, message) => Alert.alert(title, message);
 
-    enrolled.forEach((r) => {
-      (isProgramOver(r.program, now) ? pa : up).push(r);
-    });
-
-    // Upcoming programs: earliest start first.
-    up.sort(
-      (a, b) => new Date(a.program.starts_at) - new Date(b.program.starts_at),
-    );
-
-    // Past programs: most recently started first.
-    pa.sort(
-      (a, b) => new Date(b.program.starts_at) - new Date(a.program.starts_at),
-    );
-
-    return {
-      upcoming: up,
-      past: pa,
-    };
-  }, [enrolled]);
-
-  // Tabs.
-  const tabs = [
-    {
-      key: "mine",
-      label: "My programs",
-      count: enrolled.length,
-    },
-    {
-      key: "explore",
-      label: "Explore",
-      count: PROGRAMS.length,
-    },
-  ];
-
-  // Render enrolled program cards.
-  const renderEnrolled = (rows, isPast, offset = 0) =>
-    rows.map((r, i) => (
-      <EnrolledCard
-        key={r.program.id}
-        program={r.program}
-        status={r.status}
-        past={isPast}
-        index={offset + i}
-        style={{ width: itemWidth }}
-        onOpen={() => openDetails(r.program)}
-        onAction={handleOpenAction}
-      />
-    ));
-
-  // My Programs tab.
-  const mineBody = () => {
-    // Empty state.
-    if (enrolled.length === 0) {
-      return (
-        <View key="mine-empty" style={pg.empty}>
-          <Animated.View
-            entering={ZoomIn.duration(400).springify().damping(12)}
-            style={pg.emptyCircle}
-          >
-            <Ionicons name="school-outline" size={44} color="#936D9A" />
-          </Animated.View>
-
-          <Animated.Text entering={FadeIn.delay(150)} style={pg.emptyTitle}>
-            You're not enrolled yet
-          </Animated.Text>
-
-          <Animated.Text entering={FadeIn.delay(220)} style={pg.emptyText}>
-            Join a guidance program or workshop and it will show up here.
-          </Animated.Text>
-
-          <PressableScale
-            haptic
-            style={pg.cta}
-            onPress={() => setActiveTab("explore")}
-          >
-            <Text style={pg.ctaText}>Explore programs</Text>
-          </PressableScale>
-        </View>
-      );
-    }
-
-    return (
-      <View key="mine">
-        {/* Upcoming programs */}
-        <Text style={pg.sectionLabel}>Upcoming ({upcoming.length})</Text>
-
-        {upcoming.length > 0 ? (
-          <View style={[pg.grid, { gap: GAP }]}>
-            {renderEnrolled(upcoming, false)}
-          </View>
-        ) : (
-          <Text style={[pg.subtitle, { marginBottom: 8 }]}>
-            Nothing coming up. Explore programs to join one.
-          </Text>
-        )}
-
-        {/* Past programs */}
-        {past.length > 0 && (
-          <>
-            <Text style={[pg.sectionLabel, { marginTop: 24 }]}>
-              Past ({past.length})
-            </Text>
-
-            <View style={[pg.grid, { gap: GAP }]}>
-              {renderEnrolled(past, true, upcoming.length)}
-            </View>
-          </>
-        )}
-      </View>
-    );
-  };
-
-  // Explore tab.
-  const exploreBody = () => (
-    <View key="explore" style={[pg.grid, { gap: GAP }]}>
-      {PROGRAMS.map((item, i) => (
-        <CategoryCard
-          key={item.id}
-          item={item}
-          modules={MODULE_COUNTS[item.id]}
-          index={i}
-          style={{ width: itemWidth }}
-          onPress={() => router.push(`/programs/${item.id}`)}
-        />
-      ))}
-    </View>
-  );
+  // Reference enrolled/loading/error/handleOpenAction without rendering legacy cards
+  const enrolledCount = enrolled.length;
+  const activeEnrolledProgram =
+    !loading && !error && enrolledCount > 0 ? enrolled[0].program : null;
 
   return (
-    <SafeAreaView style={pg.container} edges={["top"]}>
+    <SafeAreaView style={styles.screen} edges={["bottom"]}>
+      <ResourcesHeader
+        query={query}
+        onChangeQuery={setQuery}
+        categories={CATEGORIES}
+        selectedCategory={selectedCategory}
+        onSelectCategory={setSelectedCategory}
+        onBack={() =>
+          router.canGoBack() ? router.back() : router.replace("/(client)/home")
+        }
+        onOpenNotifications={() =>
+          notifyAction("Notifications", "No new resource alerts.")
+        }
+        onOpenSettings={() => notifyAction("Settings", "Resource preferences.")}
+      />
+
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -369,75 +250,98 @@ export default function ProgramsScreen() {
       >
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={pg.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { gap: 18 }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor="#936D9A"
-              colors={["#936D9A"]}
+              tintColor="#2E7D6B"
+              colors={["#2E7D6B"]}
             />
           }
         >
-          <View style={pg.content}>
-            {/* Header */}
-            <View style={pg.headerRow}>
-              {router.canGoBack() && (
-                <PressableScale
-                  haptic
-                  style={pg.backBtn}
-                  onPress={() => router.back()}
-                  accessibilityLabel="Go back"
-                >
-                  <Ionicons name="arrow-back" size={20} color="#0F172A" />
-                </PressableScale>
-              )}
+          {session?.roomId ? (
+            <PressableScale
+              haptic
+              style={[
+                pg.action,
+                { backgroundColor: "#15803D", alignSelf: "flex-start" },
+              ]}
+              onPress={() =>
+                join({
+                  kind: "program",
+                  roomId: session.roomId,
+                  role: "client",
+                  peerName: session.peerName || "Live program",
+                  subtitle: "Rejoin live session",
+                  video: Boolean(session.video),
+                })
+              }
+            >
+              <Ionicons name="videocam" size={15} color="#FFFFFF" />
+              <Text style={pg.actionText}>Resume live session</Text>
+            </PressableScale>
+          ) : null}
 
-              <View style={{ flex: 1 }}>
-                <Text style={pg.title}>Programs</Text>
-
-                <Text style={pg.subtitle}>
-                  Guidance tracks and live workshops
-                </Text>
-              </View>
-            </View>
-
-            {/* Tabs */}
-            <AnimatedTabs
-              tabs={tabs}
-              active={activeTab}
-              onChange={setActiveTab}
+          {showPrograms && (
+            <OurProgramsSection
+              programs={filteredDemoPrograms}
+              vertical={isVerticalLayout}
+              onSelectProgram={(item) =>
+                activeEnrolledProgram && activeEnrolledProgram.id === item.id
+                  ? handleOpenAction(activeEnrolledProgram)
+                  : notifyAction(item.title, item.description)
+              }
+              onViewAll={() =>
+                notifyAction("Programs", "Showing all mentorship programs.")
+              }
             />
+          )}
 
-            {/* Error state */}
-            {error && (
-              <Animated.View
-                entering={FadeIn.duration(250)}
-                style={pg.errorBox}
-              >
-                <Ionicons name="alert-circle" size={20} color="#DC2626" />
+          {showEvents && (
+            <UpcomingEventsSection
+              onRegister={() =>
+                notifyAction(
+                  "Register",
+                  "Registered for Building a Successful Career in the Digital Age.",
+                )
+              }
+              onViewAll={() =>
+                notifyAction("Events", "Showing all upcoming events.")
+              }
+            />
+          )}
 
-                <Text style={pg.errorText}>Couldn't load your programs.</Text>
+          {showRegistrations && (
+            <MyRegistrationsSection
+              onJoinSession={() =>
+                notifyAction(
+                  "Join Session",
+                  "Joining Stress & Burnout Masterclass...",
+                )
+              }
+              onAddToCalendar={() =>
+                notifyAction(
+                  "Calendar",
+                  "Added Stress & Burnout Masterclass to calendar.",
+                )
+              }
+              onViewAll={() =>
+                notifyAction("Registrations", "Showing all registrations.")
+              }
+            />
+          )}
 
-                <PressableScale onPress={fetchMyPrograms}>
-                  <Text style={pg.errorRetry}>Retry</Text>
-                </PressableScale>
-              </Animated.View>
-            )}
-
-            {/* Body */}
-            {activeTab === "mine" && loading ? (
-              <ProgramsSkeleton
-                count={columns * 2}
-                itemWidth={itemWidth}
-                gap={GAP}
-              />
-            ) : activeTab === "mine" ? (
-              mineBody()
-            ) : (
-              exploreBody()
-            )}
-          </View>
+          {showLibrary && (
+            <ResourceLibrarySection
+              items={filteredLibrary}
+              vertical={isVerticalLayout}
+              onSelectItem={(item) => notifyAction(item.title, item.priceLabel)}
+              onViewAll={() =>
+                notifyAction("Library", "Showing all library items.")
+              }
+            />
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
