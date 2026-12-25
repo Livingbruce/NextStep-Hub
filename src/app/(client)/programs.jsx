@@ -8,10 +8,11 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
-  Text
+  Text,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { openInGoogleCalendar } from "../../../libs/googleCalendar";
 import { supabase } from "../../../libs/supabase";
 import { useCall } from "../../context/CallContext";
 import useProgramSync from "../../hooks/useProgramSync";
@@ -24,7 +25,13 @@ import MyRegistrationsSection from "../../components/client/resources/MyRegistra
 import OurProgramsSection from "../../components/client/resources/OurProgramsSection";
 import ResourceLibrarySection from "../../components/client/resources/ResourceLibrarySection";
 import ResourcesHeader from "../../components/client/resources/ResourcesHeader";
+import {
+  SectionErrorBoundary,
+  SectionErrorCard,
+  SkeletonBlock,
+} from "../../components/client/resources/SectionGuard";
 import UpcomingEventsSection from "../../components/client/resources/UpcomingEventsSection";
+import { isProgramOver } from "../../components/counselor/programs/schedule";
 import {
   CATEGORIES,
   PROGRAMS as DEMO_PROGRAMS,
@@ -33,40 +40,83 @@ import {
 import { resourcesStyles as styles } from "../../styles/(client)/programs";
 import { pg } from "../../styles/(client)/programsUi";
 
+const PROGRAM_SELECT = `
+  id,
+  title,
+  description,
+  category,
+  starts_at,
+  ends_at,
+  total_days,
+  schedule,
+  call_status,
+  location_type,
+  location_details,
+  is_paid,
+  amount,
+  currency,
+  poster_url
+`;
+
+function isActiveOrUpcomingProgram(program, nowMs = Date.now()) {
+  if (!program) return false;
+  if (program.call_status === "ended") return false;
+
+  try {
+    if (isProgramOver(program, nowMs)) return false;
+  } catch {
+    const endRef = program.ends_at || program.starts_at;
+    if (endRef) {
+      const endMs = new Date(endRef).getTime();
+      if (!Number.isNaN(endMs) && endMs < nowMs) return false;
+    }
+  }
+
+  return true;
+}
+
 export default function ProgramsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const join = useJoinSession();
   const { session } = useCall();
 
-  // Supabase enrollment state (kept for sync/refresh parity)
+  // Registered participants (from program_participants)
   const [enrolled, setEnrolled] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState(false);
+  const [enrolledLoading, setEnrolledLoading] = useState(true);
+  const [enrolledError, setEnrolledError] = useState(null);
 
-  // Resources hub filter state
+  // Available upcoming/ongoing programs & events (from programs)
+  const [catalogEvents, setCatalogEvents] = useState([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const [eventsError, setEventsError] = useState(null);
+  const [registeringId, setRegisteringId] = useState(null);
+
+  // Library state
+  const [libraryLoading, setLibraryLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState(null);
+
+  const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
 
-  const hasLoaded = useRef(false);
+  const hasLoadedEnrolled = useRef(false);
+  const hasLoadedEvents = useRef(false);
 
   const normalizedQuery = query.trim().toLowerCase();
   const isVerticalLayout =
     selectedCategory !== "All" || normalizedQuery.length > 0;
 
-  const fetchMyPrograms = useCallback(async () => {
+  const fetchMyRegistrations = useCallback(async () => {
     if (!user?.id) {
-      setLoading(false);
-      setRefreshing(false);
+      setEnrolled([]);
+      setEnrolledLoading(false);
       return;
     }
 
     try {
-      if (!hasLoaded.current) {
-        setLoading(true);
-      }
-      setError(false);
+      if (!hasLoadedEnrolled.current) setEnrolledLoading(true);
+      setEnrolledError(null);
 
       const { data, error: err } = await supabase
         .from("program_participants")
@@ -76,21 +126,7 @@ export default function ProgramsScreen() {
           status,
           created_at,
           program:program_id (
-            id,
-            title,
-            description,
-            category,
-            starts_at,
-            ends_at,
-            total_days,
-            schedule,
-            call_status,
-            location_type,
-            location_details,
-            is_paid,
-            amount,
-            currency,
-            poster_url
+            ${PROGRAM_SELECT}
           )
         `,
         )
@@ -98,40 +134,145 @@ export default function ProgramsScreen() {
 
       if (err) throw err;
 
+      const nowMs = Date.now();
       const list = (data || [])
         .map((row) => ({
+          id: row.id,
           program: Array.isArray(row.program) ? row.program[0] : row.program,
           status: row.status,
+          createdAt: row.created_at,
         }))
-        .filter((r) => r.program);
+        .filter((r) => isActiveOrUpcomingProgram(r.program, nowMs));
 
       setEnrolled(list);
-      hasLoaded.current = true;
+      hasLoadedEnrolled.current = true;
     } catch (e) {
-      console.error("Error fetching my programs:", e);
-      setError(true);
+      console.error("Error fetching program participants:", e);
+      setEnrolledError(e?.message || "Couldn't load your registrations.");
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      setEnrolledLoading(false);
     }
   }, [user?.id]);
 
+  const fetchAvailableEvents = useCallback(async () => {
+    try {
+      if (!hasLoadedEvents.current) setEventsLoading(true);
+      setEventsError(null);
+
+      const { data, error: err } = await supabase
+        .from("programs")
+        .select(PROGRAM_SELECT)
+        .order("starts_at", { ascending: true });
+
+      if (err) throw err;
+
+      const nowMs = Date.now();
+      const activeList = (Array.isArray(data) ? data : []).filter((ev) =>
+        isActiveOrUpcomingProgram(ev, nowMs),
+      );
+
+      setCatalogEvents(activeList);
+      hasLoadedEvents.current = true;
+    } catch (e) {
+      console.error("Error fetching programs for events:", e);
+      setEventsError(e?.message || "Couldn't load upcoming events.");
+    } finally {
+      setEventsLoading(false);
+    }
+  }, []);
+
+  const fetchLibraryData = useCallback(async () => {
+    try {
+      setLibraryLoading(true);
+      setLibraryError(null);
+      if (!Array.isArray(LIBRARY_ITEMS)) {
+        throw new Error("Library catalog unavailable.");
+      }
+    } catch (e) {
+      setLibraryError(e?.message || "Couldn't load resource library.");
+    } finally {
+      setLibraryLoading(false);
+    }
+  }, []);
+
+  const syncAll = useCallback(async () => {
+    await Promise.all([
+      fetchMyRegistrations(),
+      fetchAvailableEvents(),
+      fetchLibraryData(),
+    ]);
+    setRefreshing(false);
+  }, [fetchMyRegistrations, fetchAvailableEvents, fetchLibraryData]);
+
   useFocusEffect(
     useCallback(() => {
-      fetchMyPrograms();
-    }, [fetchMyPrograms]),
+      syncAll();
+    }, [syncAll]),
   );
 
-  useProgramSync(user?.id, fetchMyPrograms);
+  useProgramSync(user?.id, fetchMyRegistrations);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchMyPrograms();
-  }, [fetchMyPrograms]);
+    syncAll();
+  }, [syncAll]);
+
+  const openRegProgram = useCallback(
+    (program) => {
+      if (!program?.id) return;
+      router.push({
+        pathname: "programs/regPrograms",
+        params: { programId: program.id },
+      });
+    },
+    [router],
+  );
+
+  const handleRegister = async (programItem) => {
+    if (!programItem?.id) return;
+    if (!user?.id) {
+      Alert.alert("Sign in required", "Please sign in to register.");
+      return;
+    }
+
+    if (programItem.is_paid) {
+      openRegProgram(programItem);
+      return;
+    }
+
+    try {
+      setRegisteringId(programItem.id);
+      const { error: insertErr } = await supabase
+        .from("program_participants")
+        .upsert(
+          {
+            program_id: programItem.id,
+            client_id: user.id,
+            status: "registered",
+          },
+          { onConflict: "program_id,client_id" },
+        );
+
+      if (insertErr) throw insertErr;
+
+      await fetchMyRegistrations();
+      Alert.alert(
+        "Registered",
+        `You are registered for "${programItem.title}".`,
+      );
+    } catch (e) {
+      console.error("Registration failed:", e);
+      Alert.alert(
+        "Registration failed",
+        e?.message || "Could not complete registration.",
+      );
+    } finally {
+      setRegisteringId(null);
+    }
+  };
 
   const handleOpenAction = async (program) => {
     if (!program) return;
-
     const type = program.location_type;
     const details = program.location_details;
 
@@ -151,25 +292,18 @@ export default function ProgramsScreen() {
         );
         return;
       }
-
       const url = /^https?:\/\//i.test(details)
         ? details
         : `https://${details}`;
-
       try {
         await Linking.openURL(url);
       } catch {
-        Alert.alert(
-          "Unable to open link",
-          "Could not open the external meeting link.",
-        );
+        Alert.alert("Unable to open link", "Could not open the meeting link.");
       }
       return;
     }
 
     if (type === "in_app_video" || type === "in_app_audio") {
-      if (!program.id) return;
-
       await join({
         kind: "program",
         roomId: program.id,
@@ -181,6 +315,27 @@ export default function ProgramsScreen() {
     }
   };
 
+  const registeredProgramIds = useMemo(
+    () => enrolled.map((r) => r.program?.id).filter(Boolean),
+    [enrolled],
+  );
+
+  const catalogById = useMemo(() => {
+    const map = new Map();
+    catalogEvents.forEach((ev) => {
+      if (ev?.id) map.set(ev.id, ev);
+    });
+    return map;
+  }, [catalogEvents]);
+
+  const enrolledById = useMemo(() => {
+    const map = new Map();
+    enrolled.forEach((r) => {
+      if (r.program?.id) map.set(r.program.id, r.program);
+    });
+    return map;
+  }, [enrolled]);
+
   const filteredDemoPrograms = useMemo(() => {
     if (!normalizedQuery) return DEMO_PROGRAMS;
     return DEMO_PROGRAMS.filter(
@@ -190,6 +345,16 @@ export default function ProgramsScreen() {
         item.tag.toLowerCase().includes(normalizedQuery),
     );
   }, [normalizedQuery]);
+
+  const filteredEvents = useMemo(() => {
+    if (!normalizedQuery) return catalogEvents;
+    return catalogEvents.filter(
+      (ev) =>
+        (ev.title || "").toLowerCase().includes(normalizedQuery) ||
+        (ev.description || "").toLowerCase().includes(normalizedQuery) ||
+        (ev.category || "").toLowerCase().includes(normalizedQuery),
+    );
+  }, [catalogEvents, normalizedQuery]);
 
   const filteredLibrary = useMemo(() => {
     return LIBRARY_ITEMS.filter((item) => {
@@ -208,23 +373,32 @@ export default function ProgramsScreen() {
     });
   }, [selectedCategory, normalizedQuery]);
 
-  const showPrograms =
+  const showProgramsTab =
     selectedCategory === "All" || selectedCategory === "Programs";
-  const showEvents =
+  const showEventsTab =
     selectedCategory === "All" || selectedCategory === "Events";
-  const showRegistrations =
+  const showRegistrationsTab =
     selectedCategory === "All" || selectedCategory === "Events";
-  const showLibrary =
+  const showLibraryTab =
     selectedCategory === "All" ||
     selectedCategory === "Books & Materials" ||
     selectedCategory === "Audio & Video";
 
-  const notifyAction = (title, message) => Alert.alert(title, message);
+  const isEventsFocused =
+    selectedCategory === "Events" || normalizedQuery.length > 0;
 
-  // Reference enrolled/loading/error/handleOpenAction without rendering legacy cards
-  const enrolledCount = enrolled.length;
-  const activeEnrolledProgram =
-    !loading && !error && enrolledCount > 0 ? enrolled[0].program : null;
+  const shouldRenderEventsSection =
+    showEventsTab &&
+    (eventsLoading ||
+      Boolean(eventsError) ||
+      filteredEvents.length > 0 ||
+      isEventsFocused);
+
+  const shouldRenderRegistrationsSection =
+    showRegistrationsTab &&
+    (enrolledLoading || Boolean(enrolledError) || enrolled.length > 0);
+
+  const notifyAction = (title, message) => Alert.alert(title, message);
 
   return (
     <SafeAreaView style={styles.screen} edges={["bottom"]}>
@@ -235,7 +409,7 @@ export default function ProgramsScreen() {
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
         onBack={() =>
-          router.canGoBack() ? router.back() : router.replace("/(client)/home")
+          router.canGoBack() ? router.back() : router.replace("/(client)")
         }
         onOpenNotifications={() =>
           notifyAction("Notifications", "No new resource alerts.")
@@ -283,64 +457,101 @@ export default function ProgramsScreen() {
             </PressableScale>
           ) : null}
 
-          {showPrograms && (
-            <OurProgramsSection
-              programs={filteredDemoPrograms}
-              vertical={isVerticalLayout}
-              onSelectProgram={(item) =>
-                activeEnrolledProgram && activeEnrolledProgram.id === item.id
-                  ? handleOpenAction(activeEnrolledProgram)
-                  : notifyAction(item.title, item.description)
-              }
-              onViewAll={() =>
-                notifyAction("Programs", "Showing all mentorship programs.")
-              }
-            />
+          {showProgramsTab && (
+            <SectionErrorBoundary
+              name="OurProgramsSection"
+              title="Our Programs unavailable"
+              onRetry={fetchMyRegistrations}
+            >
+              {enrolledLoading ? (
+                <SkeletonBlock style={{ height: 180, borderRadius: 16 }} />
+              ) : enrolledError ? (
+                <SectionErrorCard
+                  title="Couldn't sync program enrollments"
+                  message={enrolledError}
+                  onRetry={fetchMyRegistrations}
+                />
+              ) : (
+                <OurProgramsSection
+                  programs={filteredDemoPrograms}
+                  vertical={isVerticalLayout}
+                  onSelectProgram={(item) => {
+                    const matched =
+                      enrolledById.get(item.id) || catalogById.get(item.id);
+                    if (matched) {
+                      openRegProgram(matched);
+                    } else {
+                      notifyAction(item.title, item.description);
+                    }
+                  }}
+                  onViewAll={() =>
+                    notifyAction("Programs", "Showing all mentorship programs.")
+                  }
+                />
+              )}
+            </SectionErrorBoundary>
           )}
 
-          {showEvents && (
+          {shouldRenderEventsSection && (
             <UpcomingEventsSection
-              onRegister={() =>
-                notifyAction(
-                  "Register",
-                  "Registered for Building a Successful Career in the Digital Age.",
-                )
-              }
+              events={filteredEvents}
+              registeredProgramIds={registeredProgramIds}
+              registeringId={registeringId}
+              loading={eventsLoading}
+              error={eventsError}
+              emptyMessage="There are no available upcoming events, check again later."
+              onRetry={fetchAvailableEvents}
+              onSelectEvent={openRegProgram}
+              onRegister={handleRegister}
+              onAddToCalendar={(ev) => openInGoogleCalendar(ev)}
               onViewAll={() =>
                 notifyAction("Events", "Showing all upcoming events.")
               }
             />
           )}
 
-          {showRegistrations && (
+          {shouldRenderRegistrationsSection && (
             <MyRegistrationsSection
-              onJoinSession={() =>
-                notifyAction(
-                  "Join Session",
-                  "Joining Stress & Burnout Masterclass...",
-                )
-              }
-              onAddToCalendar={() =>
-                notifyAction(
-                  "Calendar",
-                  "Added Stress & Burnout Masterclass to calendar.",
-                )
-              }
+              items={enrolled}
+              loading={enrolledLoading}
+              error={enrolledError}
+              onRetry={fetchMyRegistrations}
+              onSelectRegistration={openRegProgram}
+              onJoinSession={(prog) => handleOpenAction(prog)}
+              onAddToCalendar={(prog) => openInGoogleCalendar(prog)}
               onViewAll={() =>
                 notifyAction("Registrations", "Showing all registrations.")
               }
             />
           )}
 
-          {showLibrary && (
-            <ResourceLibrarySection
-              items={filteredLibrary}
-              vertical={isVerticalLayout}
-              onSelectItem={(item) => notifyAction(item.title, item.priceLabel)}
-              onViewAll={() =>
-                notifyAction("Library", "Showing all library items.")
-              }
-            />
+          {showLibraryTab && (
+            <SectionErrorBoundary
+              name="ResourceLibrarySection"
+              title="Resource Library unavailable"
+              onRetry={fetchLibraryData}
+            >
+              {libraryLoading ? (
+                <SkeletonBlock style={{ height: 180, borderRadius: 16 }} />
+              ) : libraryError ? (
+                <SectionErrorCard
+                  title="Couldn't load library"
+                  message={libraryError}
+                  onRetry={fetchLibraryData}
+                />
+              ) : (
+                <ResourceLibrarySection
+                  items={filteredLibrary}
+                  vertical={isVerticalLayout}
+                  onSelectItem={(item) =>
+                    notifyAction(item.title, item.priceLabel)
+                  }
+                  onViewAll={() =>
+                    notifyAction("Library", "Showing all library items.")
+                  }
+                />
+              )}
+            </SectionErrorBoundary>
           )}
         </ScrollView>
       </KeyboardAvoidingView>

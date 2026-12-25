@@ -51,7 +51,7 @@ const TABS = [
   {
     key: "programs",
     routeName: "programs",
-    label: "Programs",
+    label: "Resources",
     icon: "book-outline",
     activeIcon: "book",
   },

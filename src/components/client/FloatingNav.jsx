@@ -49,7 +49,7 @@ const TABS = [
   },
   {
     key: "programs",
-    label: "Programs",
+    label: "Resources",
     icon: "book-outline",
     activeIcon: "book",
     route: "/programs",
