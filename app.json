@@ -57,6 +57,8 @@
       "expo-image",
       "expo-web-browser",
       "expo-sharing",
+      "expo-audio",
+      "expo-video",
       [
         "expo-notifications",
         { "icon": "./assets/images/download.png", "color": "#16A34A" }
