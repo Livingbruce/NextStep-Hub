@@ -31,6 +31,10 @@ import notifee from "@notifee/react-native";
 import { CallProvider } from "../context/CallContext";
 import { IncomingCallProvider } from "../context/IncomingCallContext";
 import { NotificationsProvider } from "../context/NotificationsContext";
+import {
+  AudioPlayerProvider,
+  useGlobalAudioPlayer,
+} from "../context/resources/AudioPlayerContext";
 import { unregisterPushToken } from "../services/callTask";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -70,7 +74,7 @@ function StatusBarGuard({ show, isResourcesHub }) {
 }
 
 /**
-- Adds a timeout to Supabase requests.
+ * Adds a timeout to Supabase requests.
  */
 function withTimeout(promise, label, timeout = SESSION_CHECK_TIMEOUT) {
   return new Promise((resolve, reject) => {
@@ -91,7 +95,7 @@ function withTimeout(promise, label, timeout = SESSION_CHECK_TIMEOUT) {
 }
 
 /**
-- Validate the access token with Supabase and retrieve the real profile.
+ * Validate the access token with Supabase and retrieve the real profile.
  */
 async function getVerifiedUser(session) {
   if (!session?.access_token || !session?.user?.id) {
@@ -181,7 +185,7 @@ function getRoleRoute(role) {
   }
 }
 
-export default function RootLayout() {
+function RootLayoutShell() {
   const [user, setUser] = useState(null);
   const [isSessionRestored, setIsSessionRestored] = useState(false);
   const [isAppReady, setIsAppReady] = useState(false);
@@ -190,6 +194,7 @@ export default function RootLayout() {
   const segments = useSegments();
   const router = useRouter();
   const navigationState = useRootNavigationState();
+  const { dismiss: dismissAudio } = useGlobalAudioPlayer();
 
   const mountedRef = useRef(true);
   const authCheckIdRef = useRef(0);
@@ -212,7 +217,7 @@ export default function RootLayout() {
   }, []);
 
   /**
-- 1. Restore and validate the existing Supabase session.
+   * 1. Restore and validate the existing Supabase session.
    */
   useEffect(() => {
     let active = true;
@@ -262,7 +267,6 @@ export default function RootLayout() {
 
     if (!navigationState?.key) return undefined;
 
-    // Reuse an in-progress restoration rather than launching another one.
     restoreSession();
 
     return () => {
@@ -271,7 +275,7 @@ export default function RootLayout() {
   }, [navigationState?.key]);
 
   /**
-- 2. Listen for login, logout, token refresh, and account changes.
+   * 2. Listen for login, logout, token refresh, and account changes.
    */
   useEffect(() => {
     let active = true;
@@ -283,6 +287,7 @@ export default function RootLayout() {
 
       if (event === "SIGNED_OUT" || !session) {
         authCheckIdRef.current += 1;
+        dismissAudio();
         setUser(null);
         return;
       }
@@ -308,10 +313,10 @@ export default function RootLayout() {
       active = false;
       subscription?.unsubscribe();
     };
-  }, []);
+  }, [dismissAudio]);
 
   /**
-- 3. Monitor actual database changes to approval/suspension.
+   * 3. Monitor actual database changes to approval/suspension.
    */
   useEffect(() => {
     if (!user?.id || user.role === "client") return;
@@ -331,7 +336,6 @@ export default function RootLayout() {
 
           if (!updated) return;
 
-          // Ignore incomplete status updates. Never infer suspension.
           if (
             typeof updated.approved !== "boolean" ||
             typeof updated.suspended !== "boolean"
@@ -360,7 +364,7 @@ export default function RootLayout() {
   }, [user?.id, user?.role]);
 
   /**
-- 4. Central navigation guard.
+   * 4. Central navigation guard.
    */
   useEffect(() => {
     if (!isSessionRestored || !navigationState?.key) return;
@@ -368,7 +372,6 @@ export default function RootLayout() {
     const currentGroup = segments[0];
     const currentScreen = segments[1];
 
-    // No verified user: only allow the public authentication entry screens.
     if (!user) {
       const isAllowedAuthScreen =
         currentGroup === "(auth)" && AUTH_ENTRY_SCREENS.includes(currentScreen);
@@ -384,8 +387,6 @@ export default function RootLayout() {
 
     const role = String(user.role || "").toLowerCase();
 
-    // CLIENT RULE:
-    // A client never sees pending approval or suspended screens.
     if (role === "client") {
       if (currentGroup !== "(client)") {
         router.replace("/(client)");
@@ -396,7 +397,6 @@ export default function RootLayout() {
       return;
     }
 
-    // Staff status must have been verified as actual booleans.
     if (
       typeof user.approved !== "boolean" ||
       typeof user.suspended !== "boolean"
@@ -405,7 +405,6 @@ export default function RootLayout() {
       return;
     }
 
-    // Suspension takes precedence only when explicitly true.
     if (user.suspended === true) {
       if (currentScreen !== "suspendedScreen") {
         router.replace("/(auth)/suspendedScreen");
@@ -416,7 +415,6 @@ export default function RootLayout() {
       return;
     }
 
-    // Pending approval is shown only when explicitly false.
     if (user.approved === false) {
       if (currentScreen !== "pendingApproval") {
         router.replace("/(auth)/pendingApproval");
@@ -427,7 +425,6 @@ export default function RootLayout() {
       return;
     }
 
-    // Approved staff members go directly to their role dashboard.
     const target = getRoleRoute(role);
 
     if (target === "/(auth)/landing") {
@@ -476,11 +473,12 @@ export default function RootLayout() {
   }, []);
 
   /**
-- 6. Logout.
+   * 6. Logout.
    */
   const logout = async () => {
     const loggingOutUserId = user?.id;
 
+    dismissAudio();
     setUser(null);
 
     try {
@@ -500,8 +498,6 @@ export default function RootLayout() {
         console.warn("[Auth] Could not clear displayed notifications:", error);
       }
 
-      // await AsyncStorage.removeItem(SESSION_KEY);
-
       const { error } = await supabase.auth.signOut();
 
       if (error) {
@@ -516,7 +512,7 @@ export default function RootLayout() {
   };
 
   /**
-- 7. Manually refresh approval/suspension status.
+   * 7. Manually refresh approval/suspension status.
    */
   const checkStatus = useCallback(async () => {
     const {
@@ -529,6 +525,7 @@ export default function RootLayout() {
     }
 
     if (!session?.user) {
+      dismissAudio();
       setUser(null);
       return null;
     }
@@ -543,10 +540,10 @@ export default function RootLayout() {
 
     setUser(freshUser);
     return freshUser;
-  }, []);
+  }, [dismissAudio]);
 
   return (
-    <SafeAreaProvider>
+    <>
       <StatusBar
         style={
           !isStartupDone || segments[0] === "(auth)" || isResourcesHub
@@ -599,6 +596,16 @@ export default function RootLayout() {
           </CallProvider>
         </NotificationsProvider>
       </AuthContext.Provider>
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <AudioPlayerProvider>
+        <RootLayoutShell />
+      </AudioPlayerProvider>
     </SafeAreaProvider>
   );
 }

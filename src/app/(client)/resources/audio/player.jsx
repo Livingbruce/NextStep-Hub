@@ -1,13 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Image, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import AudioPlayerHeader from "../../../../components/client/resources/audio/player/AudioPlayerHeader";
 import AudioTransportControls from "../../../../components/client/resources/audio/player/AudioTransportControls";
 import AudioWaveformScrubber from "../../../../components/client/resources/audio/player/AudioWaveformScrubber";
+import { useGlobalAudioPlayer } from "../../../../context/resources/AudioPlayerContext";
 import { ASSETS } from "../../../../data/client/resources/resources";
 import {
   PLAYER_PALETTE,
@@ -17,97 +17,68 @@ import {
 export default function AudioPlayerScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const {
+    track,
+    isPlaying,
+    positionSec,
+    durationSec,
+    shuffle,
+    repeat,
+    setShuffle,
+    setRepeat,
+    playTrack,
+    togglePlay,
+    seekTo,
+    skipBy,
+  } = useGlobalAudioPlayer();
 
   const title =
     typeof params.title === "string"
       ? params.title
-      : "5-Minute Morning Anxiety Relief";
+      : track?.title || "5-Minute Morning Anxiety Relief";
   const subtitle =
     typeof params.subtitle === "string"
       ? params.subtitle
-      : "Counselor Sarah Wangari - Audio Resource";
+      : track?.subtitle || "Counselor Sarah Wangari - Audio Resource";
   const durationLabel =
-    typeof params.durationLabel === "string" ? params.durationLabel : "15m";
-  const audioUrl = typeof params.audioUrl === "string" ? params.audioUrl : null;
-
+    typeof params.durationLabel === "string"
+      ? params.durationLabel
+      : track?.durationLabel || "15m";
+  const audioUrl =
+    typeof params.audioUrl === "string" ? params.audioUrl : track?.audioUrl;
   const fallbackDurationSec = Number(params.durationSec) || 434;
 
   const [liked, setLiked] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState(false);
-  const [seekPreviewSec, setSeekPreviewSec] = useState(null);
-
-  const player = useAudioPlayer(audioUrl ? { uri: audioUrl } : null, {
-    updateInterval: 250,
-  });
-  const status = useAudioPlayerStatus(player);
-
-  useEffect(() => {
-    player.loop = repeat;
-  }, [player, repeat]);
 
   useEffect(() => {
     if (!audioUrl) return;
-    player.replace({ uri: audioUrl });
-    setSeekPreviewSec(null);
-  }, [audioUrl, player]);
-
-  const durationSec = useMemo(() => {
-    if (typeof status.duration === "number" && status.duration > 0) {
-      return status.duration;
-    }
-    return fallbackDurationSec;
-  }, [status.duration, fallbackDurationSec]);
-
-  const positionSec =
-    seekPreviewSec !== null
-      ? seekPreviewSec
-      : typeof status.currentTime === "number"
-        ? status.currentTime
-        : 0;
-
-  const isPlaying = Boolean(status.playing);
-
-  const handleTogglePlay = () => {
-    if (!audioUrl) {
-      Alert.alert(
-        "Audio Unavailable",
-        "No audio URL was provided for this track.",
+    if (track?.audioUrl !== audioUrl) {
+      playTrack(
+        {
+          id: typeof params.id === "string" ? params.id : "track",
+          title,
+          subtitle,
+          audioUrl,
+          durationLabel,
+          durationSec: fallbackDurationSec,
+          artwork: ASSETS.growth,
+        },
+        { autoPlay: true },
       );
-      return;
     }
-    if (status.playing) {
-      player.pause();
-    } else {
-      if (status.didJustFinish || positionSec >= durationSec) {
-        player.seekTo(0);
-      }
-      player.play();
-    }
-  };
+  }, [
+    audioUrl,
+    track?.audioUrl,
+    params.id,
+    title,
+    subtitle,
+    durationLabel,
+    fallbackDurationSec,
+    playTrack,
+  ]);
 
-  const handleSeek = (sec) => {
-    const clamped = Math.max(0, Math.min(durationSec, sec));
-    setSeekPreviewSec(clamped);
-    player.seekTo(clamped);
-    setTimeout(() => setSeekPreviewSec(null), 150);
-  };
-
-  const handleSkipBackward = () => {
-    handleSeek(positionSec - 15);
-  };
-
-  const handleSkipForward = () => {
-    handleSeek(positionSec + 15);
-  };
-
-  const handleBack = () => {
-    try {
-      player.pause();
-    } catch {}
-    router.replace("/(client)/programs");
-  };
+  const handleBack = () => router.replace("/(client)/programs");
 
   return (
     <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
@@ -128,7 +99,7 @@ export default function AudioPlayerScreen() {
         <View style={styles.artworkWrap}>
           <View style={styles.artworkCard}>
             <Image
-              source={ASSETS.growth}
+              source={track?.artwork || ASSETS.growth}
               style={styles.artworkImage}
               resizeMode="cover"
             />
@@ -201,7 +172,7 @@ export default function AudioPlayerScreen() {
         <AudioWaveformScrubber
           positionSec={positionSec}
           durationSec={durationSec}
-          onSeek={handleSeek}
+          onSeek={seekTo}
         />
 
         <AudioTransportControls
@@ -209,9 +180,9 @@ export default function AudioPlayerScreen() {
           shuffle={shuffle}
           repeat={repeat}
           onToggleShuffle={() => setShuffle((prev) => !prev)}
-          onPrev={handleSkipBackward}
-          onTogglePlay={handleTogglePlay}
-          onNext={handleSkipForward}
+          onPrev={() => skipBy(-15)}
+          onTogglePlay={togglePlay}
+          onNext={() => skipBy(15)}
           onToggleRepeat={() => setRepeat((prev) => !prev)}
         />
       </View>

@@ -17,6 +17,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import MiniAudioBar from "../../components/client/resources/audio/miniPlayer/MiniAudioBar";
 
 export const NAV_TRANSITION_MS = 220;
 
@@ -480,7 +481,10 @@ export default function ClientTabsLayout() {
         <Tabs.Screen name="programs/regPrograms" options={{ href: null }} />
         <Tabs.Screen name="resources/books/[id]" options={{ href: null }} />
         <Tabs.Screen name="resources/audio/[id]" options={{ href: null }} />
+        <Tabs.Screen name="resources/audio/player" options={{ href: null }} />
       </Tabs>
+
+      <MiniAudioBar hasFloatingNav={true} />
     </View>
   );
 }
