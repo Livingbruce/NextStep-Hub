@@ -64,15 +64,18 @@ class WidgetErrorBoundary extends Component {
             size={18}
             color={PALETTE.mutedText}
           />
+
           <View style={boundaryStyles.textGroup}>
             <Text style={boundaryStyles.title}>
               {this.props.fallbackTitle || "Couldn't load this section"}
             </Text>
+
             <Text style={boundaryStyles.subtitle}>
               {this.props.fallbackMessage ||
                 "Something went wrong displaying this card."}
             </Text>
           </View>
+
           <TouchableOpacity
             style={boundaryStyles.retryBtn}
             onPress={this.handleRetry}
@@ -142,7 +145,10 @@ export default function ClientDashboard() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [liveSessionMap, setLiveSessionMap] = useState({});
 
-  const expandAnim = useRef(new Animated.Value(0)).current;
+  // Keep the Animated.Value stable without accessing a ref during render.
+  const [expandAnim] = useState(() => new Animated.Value(0));
+
+  // This ref is only accessed in event handlers.
   const inputRef = useRef(null);
 
   const joinInApp = useJoinSession();
@@ -160,9 +166,12 @@ export default function ClientDashboard() {
       }
 
       const activeId = user?.id || session.user?.id || null;
+
       setVerifiedUid(activeId);
+
       return activeId;
-    } catch {
+    } catch (error) {
+      console.error("Failed to verify active user:", error);
       setVerifiedUid(null);
       return null;
     }
@@ -188,8 +197,8 @@ export default function ClientDashboard() {
       const timer = setTimeout(() => {
         syncDashboard({ refreshCards: false });
 
-        Promise.resolve(checkAppointmentReminders()).catch((err) => {
-          console.error("Reminder check failed:", err);
+        Promise.resolve(checkAppointmentReminders()).catch((error) => {
+          console.error("Reminder check failed:", error);
         });
       }, 180);
 
@@ -208,19 +217,19 @@ export default function ClientDashboard() {
 
   const activeUid = verifiedUid || user?.id;
 
-  const joinSession = (s) =>
+  const joinSession = (session) =>
     joinInApp({
-      appointmentId: s?.raw?.id || s?.id,
+      appointmentId: session?.raw?.id || session?.id,
       role: "client",
-      peerName: s?.counselorFullName
-        ? `Counselor ${s.counselorFullName}`
-        : s?.counselorFirstName
-          ? `Counselor ${s.counselorFirstName}`
-          : s?.counselorName
-            ? `Counselor ${s.counselorName}`
+      peerName: session?.counselorFullName
+        ? `Counselor ${session.counselorFullName}`
+        : session?.counselorFirstName
+          ? `Counselor ${session.counselorFirstName}`
+          : session?.counselorName
+            ? `Counselor ${session.counselorName}`
             : "Your counselor",
-      subtitle: `${s?.consultationType || s?.type || "Counseling"} session`,
-      video: Boolean(s?.isVirtual ?? s?.mode === "video"),
+      subtitle: `${session?.consultationType || session?.type || "Counseling"} session`,
+      video: Boolean(session?.isVirtual ?? session?.mode === "video"),
     });
 
   const handleSlideAction = (slide) => {
@@ -236,6 +245,7 @@ export default function ClientDashboard() {
   const toggleSearch = () => {
     if (!searchOpen) {
       setSearchOpen(true);
+
       Animated.spring(expandAnim, {
         toValue: 1,
         useNativeDriver: false,
@@ -246,6 +256,7 @@ export default function ClientDashboard() {
       });
     } else {
       inputRef.current?.blur();
+
       Animated.timing(expandAnim, {
         toValue: 0,
         duration: 180,
@@ -257,6 +268,7 @@ export default function ClientDashboard() {
     }
   };
 
+  // These interpolations now use a stable Animated.Value from state.
   const dropdownHeight = expandAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [0, 56],
@@ -351,6 +363,7 @@ export default function ClientDashboard() {
                   size={19}
                   color={PALETTE.support}
                 />
+
                 <View style={styles.notificationDot} />
               </TouchableOpacity>
             </View>
@@ -362,7 +375,10 @@ export default function ClientDashboard() {
         <Animated.View
           style={[
             styles.searchDropdownWrapper,
-            { height: dropdownHeight, opacity: dropdownOpacity },
+            {
+              height: dropdownHeight,
+              opacity: dropdownOpacity,
+            },
           ]}
         >
           <View style={styles.searchBarContainer}>
@@ -371,6 +387,7 @@ export default function ClientDashboard() {
               size={18}
               color={PALETTE.mutedText}
             />
+
             <TextInput
               ref={inputRef}
               value={searchQuery}
@@ -380,11 +397,17 @@ export default function ClientDashboard() {
               style={styles.searchInput}
               returnKeyType="search"
             />
+
             {searchQuery.length > 0 && (
               <TouchableOpacity
                 onPress={() => setSearchQuery("")}
                 style={styles.clearTextBtn}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{
+                  top: 8,
+                  bottom: 8,
+                  left: 8,
+                  right: 8,
+                }}
               >
                 <Ionicons
                   name="close-circle"
@@ -430,13 +453,20 @@ export default function ClientDashboard() {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Upcoming Session</Text>
+
               <TouchableOpacity
                 style={styles.viewAllBtn}
                 onPress={() => router.push("/appointment")}
                 activeOpacity={0.75}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                hitSlop={{
+                  top: 6,
+                  bottom: 6,
+                  left: 6,
+                  right: 6,
+                }}
               >
                 <Text style={styles.viewAllText}>View All</Text>
+
                 <Ionicons
                   name="arrow-forward"
                   size={14}
@@ -465,13 +495,20 @@ export default function ClientDashboard() {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Upcoming Programs</Text>
+
               <TouchableOpacity
                 style={styles.viewAllBtn}
                 onPress={() => router.push("/programs")}
                 activeOpacity={0.75}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                hitSlop={{
+                  top: 6,
+                  bottom: 6,
+                  left: 6,
+                  right: 6,
+                }}
               >
                 <Text style={styles.viewAllText}>View All</Text>
+
                 <Ionicons
                   name="arrow-forward"
                   size={14}

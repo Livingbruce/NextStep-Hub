@@ -75,12 +75,10 @@ async function fetchToken(room, opts = {}) {
 const tableOf = (kind) => (kind === "program" ? "programs" : "appointments");
 
 export function useCallTimer(startedAt) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     if (!startedAt) return;
-
-    setNow(Date.now());
 
     const id = setInterval(() => {
       setNow(Date.now());
@@ -89,7 +87,7 @@ export function useCallTimer(startedAt) {
     return () => clearInterval(id);
   }, [startedAt]);
 
-  if (!startedAt) return "00:00";
+  if (!startedAt || !now) return "00:00";
 
   const s = Math.max(0, Math.floor((now - startedAt) / 1000));
   const h = Math.floor(s / 3600);
@@ -134,10 +132,16 @@ export function CallProvider({ userId, children }) {
   const startCallRef = useRef(null);
 
   const remoteUidRef = useRef(null);
-  remoteUidRef.current = remoteUid;
+  const remoteVideoRef = useRef({});
 
-  const statusRef = useRef("idle");
-  statusRef.current = status;
+  // Keep refs synchronized after React commits the latest state.
+  useEffect(() => {
+    remoteUidRef.current = remoteUid;
+  }, [remoteUid]);
+
+  useEffect(() => {
+    remoteVideoRef.current = remoteVideo;
+  }, [remoteVideo]);
 
   const teardown = useCallback(() => {
     const engine = engineRef.current;
@@ -236,6 +240,7 @@ export function CallProvider({ userId, children }) {
 
         const names = {};
         const roleMap = {};
+
         (t.roster || []).forEach((r) => {
           names[r.uid] = r.name;
           roleMap[r.uid] = r.role === "client" ? "speaker" : r.role;
@@ -294,7 +299,7 @@ export function CallProvider({ userId, children }) {
               return rest;
             });
 
-            setRemoteVideoOn(next.some((u) => remoteVideo[u]));
+            setRemoteVideoOn(next.some((u) => remoteVideoRef.current[u]));
 
             if (!next.length) {
               setStatus((s) => (s === "live" ? "waiting" : s));
@@ -330,11 +335,13 @@ export function CallProvider({ userId, children }) {
 
           onAudioVolumeIndication: (_c, speakers) => {
             const next = {};
+
             (speakers || []).forEach((s) => {
               if ((s.volume ?? 0) > 20) {
                 next[s.uid === 0 ? t.uid : s.uid] = true;
               }
             });
+
             setSpeaking(next);
           },
 
@@ -376,12 +383,18 @@ export function CallProvider({ userId, children }) {
 
         if (useVideo) {
           engine.enableVideo();
-          if (publish && !startMuted) engine.startPreview();
+
+          if (publish && !startMuted) {
+            engine.startPreview();
+          }
         }
 
         if (startMuted) {
           engine.muteLocalAudioStream(true);
-          if (useVideo) engine.enableLocalVideo(false);
+
+          if (useVideo) {
+            engine.enableLocalVideo(false);
+          }
         }
 
         engine.setEnableSpeakerphone(useVideo || kind === "program");
@@ -397,9 +410,7 @@ export function CallProvider({ userId, children }) {
         const meta = {
           kind,
           roomId: id,
-
           appointmentId: id,
-
           role,
           selfRole,
           subtitle,
@@ -455,7 +466,10 @@ export function CallProvider({ userId, children }) {
     [teardown],
   );
 
-  startCallRef.current = startCall;
+  // Keep the latest startCall function available to asynchronous callbacks.
+  useEffect(() => {
+    startCallRef.current = startCall;
+  }, [startCall]);
 
   const endCall = useCallback(async () => {
     const s = sessionRef.current;
@@ -543,6 +557,7 @@ export function CallProvider({ userId, children }) {
     [teardown],
   );
 
+  // Listen for appointment responses from the client.
   useEffect(() => {
     if (
       !session ||
@@ -581,14 +596,9 @@ export function CallProvider({ userId, children }) {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [
-    session?.roomId,
-    session?.role,
-    session?.kind,
-    session?.group,
-    handleDeclined,
-  ]);
+  }, [session, handleDeclined]);
 
+  // Listen for the other participant ending the call.
   useEffect(() => {
     if (!session || session.role === "counselor") return;
 
@@ -615,8 +625,9 @@ export function CallProvider({ userId, children }) {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [session?.roomId, session?.role, session?.kind, teardown]);
+  }, [session, teardown]);
 
+  // Expire unanswered counselor calls.
   useEffect(() => {
     if (
       !session ||
@@ -635,7 +646,7 @@ export function CallProvider({ userId, children }) {
     }, 45000);
 
     return () => clearTimeout(timeout);
-  }, [session?.roomId, session?.role, session?.kind, clientResponse, status]);
+  }, [session, clientResponse, status]);
 
   const applyRole = useCallback(async (can) => {
     const engine = engineRef.current;
@@ -663,13 +674,17 @@ export function CallProvider({ userId, children }) {
           publishMicrophoneTrack: true,
           publishCameraTrack: false,
         });
+
         engine.muteLocalAudioStream(false);
-        if (s.video) engine.enableLocalVideo(false);
+
+        if (s.video) {
+          engine.enableLocalVideo(false);
+        }
+
         setMuted(false);
       } else {
         engine.updateChannelMediaOptions({
           clientRoleType: ClientRoleType.ClientRoleAudience,
-
           publishMicrophoneTrack: false,
           publishCameraTrack: false,
         });
@@ -725,7 +740,7 @@ export function CallProvider({ userId, children }) {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [session?.roomId, session?.kind, session?.role, userId, applyRole]);
+  }, [session, userId, applyRole]);
 
   // Leave the call if the user logs out.
   useEffect(() => {

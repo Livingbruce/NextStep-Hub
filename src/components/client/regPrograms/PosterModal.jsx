@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
@@ -22,6 +22,7 @@ import { PALETTE, styles } from "../../../styles/(client)/programs/regPrograms";
 export default function PosterModal({ visible, onClose, programId, userId }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState(null);
 
@@ -36,26 +37,38 @@ export default function PosterModal({ visible, onClose, programId, userId }) {
 
   const handleDownloadPoster = async () => {
     if (downloading || !posterUrl) return;
+
     setDownloading(true);
     setDownloadError(null);
 
     try {
+      const cacheDirectory = FileSystem.cacheDirectory;
+
+      if (!cacheDirectory) {
+        throw new Error("Device cache directory is unavailable.");
+      }
+
       const ext =
         posterUrl.includes(".jpg") || posterUrl.includes(".jpeg")
           ? "jpg"
           : "png";
-      const target = `${FileSystem.cacheDirectory}${programId}-poster.${ext}`;
-      const result = await FileSystem.downloadAsync(posterUrl, target);
-      const localUri = result.uri;
 
-      if (!localUri) {
-        throw new Error("Could not resolve poster file.");
+      const target = `${cacheDirectory}${programId}-poster.${ext}`;
+
+      const result = await FileSystem.downloadAsync(posterUrl, target);
+
+      if (!result.uri || result.status < 200 || result.status >= 300) {
+        throw new Error("Could not download the poster file.");
       }
 
+      const localUri = result.uri;
+
       if (Platform.OS === "android" || Platform.OS === "ios") {
-        const perm = await MediaLibrary.requestPermissionsAsync();
-        if (perm.granted) {
+        const permission = await MediaLibrary.requestPermissionsAsync();
+
+        if (permission.granted) {
           await MediaLibrary.saveToLibraryAsync(localUri);
+
           Alert.alert("Downloaded", "Poster saved to your gallery.");
           return;
         }
@@ -116,6 +129,7 @@ export default function PosterModal({ visible, onClose, programId, userId }) {
                 color={PALETTE.white}
               />
             )}
+
             <Text style={styles.fullscreenDownloadText}>
               {downloading ? "Saving..." : "Download"}
             </Text>
@@ -131,6 +145,7 @@ export default function PosterModal({ visible, onClose, programId, userId }) {
                   size={18}
                   color={PALETTE.danger}
                 />
+
                 <Text style={styles.sliceErrorText}>
                   {downloadError || programError}
                 </Text>

@@ -268,31 +268,32 @@ function FloatingNav({ activeTab, onSelectTab }) {
 
   const navigationFrame = useRef(null);
 
-  // Label measurement.
-  const [measured, setMeasured] = useState(() =>
-    TABS.map((tab) => Math.ceil(tab.label.length * m.fontSize * 0.56)),
+  // Calculate initial label estimates directly from font size.
+  const estimatedWidths = useMemo(
+    () => TABS.map((tab) => Math.ceil(tab.label.length * m.fontSize * 0.56)),
+    [m.fontSize],
   );
 
-  const labelWidths = useSharedValue(measured);
+  // Store actual measurements when available.
+  const [measured, setMeasured] = useState(estimatedWidths);
 
-  // Recalculate label estimates when the font size changes.
+  // Recalculate layout estimates when the font size changes.
+  // Actual measurements take priority over estimates.
+  const labelWidthsForLayout = useMemo(
+    () =>
+      estimatedWidths.map((estimate, index) => {
+        const actual = measured[index];
+
+        return actual == null ? estimate : actual;
+      }),
+    [estimatedWidths, measured],
+  );
+
+  const labelWidths = useSharedValue(labelWidthsForLayout);
+
   useEffect(() => {
-    const estimates = TABS.map((tab) =>
-      Math.ceil(tab.label.length * m.fontSize * 0.56),
-    );
-
-    setMeasured((previous) => {
-      const unchanged = previous.every(
-        (value, index) => value === estimates[index],
-      );
-
-      return unchanged ? previous : estimates;
-    });
-  }, [m.fontSize]);
-
-  useEffect(() => {
-    labelWidths.set(measured);
-  }, [measured, labelWidths]);
+    labelWidths.set(labelWidthsForLayout);
+  }, [labelWidthsForLayout, labelWidths]);
 
   // Calculate the entire animated layout once.
   const layout = useDerivedValue(() =>
@@ -437,7 +438,7 @@ function FloatingNav({ activeTab, onSelectTab }) {
                 index={index}
                 m={m}
                 layout={layout}
-                labelWidth={measured[index]}
+                labelWidth={labelWidthsForLayout[index]}
                 isActive={index === activeIndex}
                 onPress={() => handleTabPress(tab, index)}
               />

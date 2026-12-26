@@ -23,11 +23,13 @@ import { isUpcomingCallActive } from "./AppointmentCard";
 
 function DetailRow({ icon, label, value }) {
   if (!value) return null;
+
   return (
     <View style={styles.detailRow}>
       <View style={styles.detailIconWrap}>
         <Ionicons name={icon} size={16} color={PALETTE.accent} />
       </View>
+
       <View style={styles.detailTextCol}>
         <Text style={styles.detailLabel}>{label}</Text>
         <Text style={styles.detailValue}>{value}</Text>
@@ -45,37 +47,37 @@ export default function SessionInfoModal({
   onPrimaryPress = () => {},
   onSecondaryPress = () => {},
 }) {
-  const [imgError, setImgError] = useState(false);
-  const [syncedSession, setSyncedSession] = useState(() =>
-    propSession
-      ? propSession
-      : getCachedAppointmentSliceSync(APPOINTMENT_SCOPES.MODAL, userId, null)
-          .data,
+  const [cachedSession, setCachedSession] = useState(
+    () =>
+      getCachedAppointmentSliceSync(APPOINTMENT_SCOPES.MODAL, userId, null)
+        .data,
   );
 
   useEffect(() => {
+    // The parent owns the session when one is supplied.
     if (propSession !== undefined && propSession !== null) {
-      setSyncedSession(propSession);
       return;
     }
 
     let active = true;
-    readCachedAppointmentSliceAsync(
-      APPOINTMENT_SCOPES.MODAL,
-      userId,
-      null,
-    ).then((res) => {
-      if (active && res) {
-        setSyncedSession(res.data || null);
-      }
-    });
+
+    readCachedAppointmentSliceAsync(APPOINTMENT_SCOPES.MODAL, userId, null)
+      .then((res) => {
+        if (active && res) {
+          setCachedSession(res.data || null);
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to read cached session:", error);
+      });
 
     const unsubscribe = subscribeAppointmentScope(
       APPOINTMENT_SCOPES.MODAL,
       (payload) => {
         if (!active) return;
+
         if (!userId || !payload?.userId || payload.userId === userId) {
-          setSyncedSession(payload?.data || null);
+          setCachedSession(payload?.data || null);
         }
       },
     );
@@ -86,10 +88,37 @@ export default function SessionInfoModal({
     };
   }, [propSession, userId]);
 
-  const session = propSession !== undefined ? propSession : syncedSession;
+  const session =
+    propSession !== undefined && propSession !== null
+      ? propSession
+      : cachedSession;
+
   const visible = propVisible !== undefined ? propVisible : Boolean(session);
 
   if (!session) return null;
+
+  return (
+    <SessionInfoModalContent
+      key={session.id || session.appointmentId || "session-info"}
+      visible={visible}
+      session={session}
+      liveMap={liveMap}
+      onClose={onClose}
+      onPrimaryPress={onPrimaryPress}
+      onSecondaryPress={onSecondaryPress}
+    />
+  );
+}
+
+function SessionInfoModalContent({
+  visible,
+  session,
+  liveMap,
+  onClose,
+  onPrimaryPress,
+  onSecondaryPress,
+}) {
+  const [imgError, setImgError] = useState(false);
 
   const hasAvatar =
     typeof session.counselorAvatar === "string" &&
@@ -132,6 +161,7 @@ export default function SessionInfoModal({
 
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>Session Information</Text>
+
             <TouchableOpacity
               style={styles.closeBtn}
               onPress={onClose}
@@ -169,6 +199,7 @@ export default function SessionInfoModal({
                   <Text style={styles.counselorName} numberOfLines={1}>
                     {session.counselorName || "Counselor"}
                   </Text>
+
                   <View style={styles.statusPill}>
                     <Text style={styles.statusPillText}>
                       {session.statusLabel || "Completed"}
@@ -183,6 +214,7 @@ export default function SessionInfoModal({
                 {session.rating ? (
                   <View style={styles.ratingRow}>
                     <Ionicons name="star" size={13} color={PALETTE.dotAlert} />
+
                     <Text style={styles.ratingText}>
                       {session.rating}
                       {session.reviewCount
@@ -200,7 +232,9 @@ export default function SessionInfoModal({
                 label="Date & Time"
                 value={session.fullDateTime || session.scheduleLabel}
               />
+
               <View style={styles.hairline} />
+
               <DetailRow
                 icon="chatbubbles-outline"
                 label="Consultation Type"
@@ -210,15 +244,19 @@ export default function SessionInfoModal({
                   "Counseling Session"
                 }
               />
+
               <View style={styles.hairline} />
+
               <DetailRow
                 icon="checkmark-circle-outline"
                 label="Status"
                 value={session.statusDetail || session.statusLabel}
               />
+
               {session.notes ? (
                 <>
                   <View style={styles.hairline} />
+
                   <DetailRow
                     icon="document-text-outline"
                     label="Session Notes"
@@ -226,9 +264,11 @@ export default function SessionInfoModal({
                   />
                 </>
               ) : null}
+
               {session.amountPaid ? (
                 <>
                   <View style={styles.hairline} />
+
                   <DetailRow
                     icon="card-outline"
                     label="Amount Paid"
@@ -243,12 +283,16 @@ export default function SessionInfoModal({
             <TouchableOpacity
               style={[
                 styles.primaryBtn,
-                primaryDisabled && { opacity: 0.5, backgroundColor: "#94A3B8" },
+                primaryDisabled && {
+                  opacity: 0.5,
+                  backgroundColor: "#94A3B8",
+                },
               ]}
               disabled={primaryDisabled}
               onPress={() => {
-                if (primaryDisabled) return;
-                onPrimaryPress(session);
+                if (!primaryDisabled) {
+                  onPrimaryPress(session);
+                }
               }}
               activeOpacity={0.85}
             >

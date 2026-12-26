@@ -16,11 +16,14 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+
 import { supabase } from "../../../../libs/supabase";
+
 import {
   PALETTE,
   modalStyles as baseModalStyles,
 } from "../../../styles/(client)/appointments/Appointments";
+
 import {
   addMinutes,
   atMinutes,
@@ -39,24 +42,21 @@ const QUICK_REASONS = [
   "Technical / connection issue",
 ];
 
-function useKeyboardOffset(active = true) {
+function useKeyboardOffset() {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   useEffect(() => {
-    if (!active) {
-      setKeyboardHeight(0);
-      return;
-    }
-
     const showEvent =
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+
     const hideEvent =
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
-    const showSub = Keyboard.addListener(showEvent, (e) => {
-      const h = e?.endCoordinates?.height ?? 0;
-      setKeyboardHeight(h > 0 ? h : 0);
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      const height = event?.endCoordinates?.height ?? 0;
+      setKeyboardHeight(height > 0 ? height : 0);
     });
+
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardHeight(0);
     });
@@ -65,46 +65,72 @@ function useKeyboardOffset(active = true) {
       showSub.remove();
       hideSub.remove();
     };
-  }, [active]);
+  }, []);
 
   return keyboardHeight;
 }
 
 function toLocalDateKey(input) {
-  if (!input) return "";
+  if (!input) {
+    return "";
+  }
+
   if (input instanceof Date && !Number.isNaN(input.getTime())) {
     return toDateStr(input);
   }
+
   const str = String(input).trim();
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(str);
-  if (match) return match[1];
+
+  if (match) {
+    return match[1];
+  }
+
   const parsed = new Date(str);
-  if (!Number.isNaN(parsed.getTime())) return toDateStr(parsed);
+
+  if (!Number.isNaN(parsed.getTime())) {
+    return toDateStr(parsed);
+  }
+
   return "";
 }
 
 function isWeekdayKey(dateStr) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const wd = new Date(y, m - 1, d).getDay();
-  return wd !== 0 && wd !== 6;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return false;
+  }
+
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const weekday = new Date(year, month - 1, day).getDay();
+
+  return weekday !== 0 && weekday !== 6;
 }
 
-function normalizeDateOption(d, index) {
-  const key = toLocalDateKey(d) || `day-${index}`;
-  const [y, m, day] = key.split("-").map(Number);
+function normalizeDateOption(date, index) {
+  const key = toLocalDateKey(date) || `day-${index}`;
+  const [year, month, day] = key.split("-").map(Number);
+
   const parsed =
-    y && m && day ? new Date(y, m - 1, day, 12, 0, 0) : new Date(NaN);
+    year && month && day
+      ? new Date(year, month - 1, day, 12, 0, 0)
+      : new Date(NaN);
 
   const weekday = !Number.isNaN(parsed.getTime())
     ? parsed.toLocaleDateString("en-US", { weekday: "short" })
     : "Day";
 
   const dayLabel = !Number.isNaN(parsed.getTime())
-    ? parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    ? parsed.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      })
     : key;
 
-  return { key, weekday, dayLabel };
+  return {
+    key,
+    weekday,
+    dayLabel,
+  };
 }
 
 async function loadBusyWindows(counselorId, dateStr) {
@@ -118,8 +144,9 @@ async function loadBusyWindows(counselorId, dateStr) {
   });
 
   let rows = rpc.data;
+
   if (rpc.error) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("appointments")
       .select("scheduled_start_time, scheduled_end_time")
       .eq("counselor_id", counselorId)
@@ -131,188 +158,381 @@ async function loadBusyWindows(counselorId, dateStr) {
       .lt("scheduled_start_time", to.toISOString())
       .gt("scheduled_end_time", from.toISOString());
 
-    rows = (data || []).map((r) => ({
-      start_time: r.scheduled_start_time,
-      end_time: r.scheduled_end_time,
+    if (error) {
+      throw error;
+    }
+
+    rows = (data || []).map((appointment) => ({
+      start_time: appointment.scheduled_start_time,
+      end_time: appointment.scheduled_end_time,
     }));
   }
 
-  return (rows || []).map((r) => ({
-    start: new Date(r.start_time),
-    end: new Date(r.end_time),
-  }));
+  return (rows || [])
+    .filter((row) => row?.start_time && row?.end_time)
+    .map((row) => ({
+      start: new Date(row.start_time),
+      end: new Date(row.end_time),
+    }))
+    .filter(
+      (window) =>
+        !Number.isNaN(window.start.getTime()) &&
+        !Number.isNaN(window.end.getTime()),
+    );
 }
 
 function getDurationMinutes(session) {
   const raw = session?.raw || session || {};
+
   if (
     Number.isFinite(Number(raw.duration_minutes)) &&
     Number(raw.duration_minutes) > 0
   ) {
     return Number(raw.duration_minutes);
   }
+
   if (raw.scheduled_start_time && raw.scheduled_end_time) {
-    const diffMin = Math.round(
+    const difference = Math.round(
       (new Date(raw.scheduled_end_time).getTime() -
         new Date(raw.scheduled_start_time).getTime()) /
         60000,
     );
-    if (diffMin > 0) return diffMin;
+
+    if (difference > 0) {
+      return difference;
+    }
   }
+
   return 60;
 }
 
-export default function CancelSessionModal({
-  visible = false,
-  session = null,
+export default function CancelSessionModal(props) {
+  const { visible = false, session = null } = props;
+
+  if (!visible || !session) {
+    return null;
+  }
+
+  const sessionKey = String(
+    session.id ||
+      session.raw?.id ||
+      session.raw?.scheduled_start_time ||
+      "session",
+  );
+
+  return <CancelSessionModalContent key={sessionKey} {...props} />;
+}
+
+function CancelSessionModalContent({
+  session,
   onClose = () => {},
   onCompleted = async () => {},
 }) {
-  // Steps: 1 = Reschedule instead, 2 = Reason, 3 = Confirm irreversible, 4 = Cancelled + contacts
   const [step, setStep] = useState(1);
 
   const counselorId =
     session?.raw?.counselor_id || session?.counselorId || null;
+
   const duration = useMemo(() => getDurationMinutes(session), [session]);
-  const keyboardOffset = useKeyboardOffset(visible);
+
+  const keyboardOffset = useKeyboardOffset();
 
   const dates = useMemo(() => {
     const todayKey = toDateStr(new Date());
     const rawList = upcomingWeekdays(14);
     const seen = new Set();
-    const out = [];
+    const output = [];
 
-    for (let i = 0; i < (Array.isArray(rawList) ? rawList.length : 0); i++) {
-      const opt = normalizeDateOption(rawList[i], i);
-      if (!isWeekdayKey(opt.key)) continue;
-      if (opt.key < todayKey) continue;
-      if (seen.has(opt.key)) continue;
-      seen.add(opt.key);
-      out.push(opt);
+    for (
+      let index = 0;
+      index < (Array.isArray(rawList) ? rawList.length : 0);
+      index++
+    ) {
+      const option = normalizeDateOption(rawList[index], index);
+
+      if (!isWeekdayKey(option.key)) {
+        continue;
+      }
+
+      if (option.key < todayKey) {
+        continue;
+      }
+
+      if (seen.has(option.key)) {
+        continue;
+      }
+
+      seen.add(option.key);
+      output.push(option);
     }
-    return out;
+
+    return output;
   }, []);
 
-  const [absentDays, setAbsentDays] = useState([]);
-  const [selectedDate, setSelectedDate] = useState("");
-  const [selectedSlot, setSelectedSlot] = useState(null);
-  const [busy, setBusy] = useState([]);
-  const [loadingMeta, setLoadingMeta] = useState(false);
-  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [metadata, setMetadata] = useState({
+    counselorId: null,
+    absentDays: [],
+    selectedDate: "",
+  });
+
+  const [availability, setAvailability] = useState({
+    key: null,
+    rows: [],
+  });
+
+  const [selectedSlotData, setSelectedSlotData] = useState({
+    key: null,
+    slot: null,
+  });
 
   const [selectedQuickReason, setSelectedQuickReason] = useState("");
   const [reasonText, setReasonText] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const metadataReady = metadata.counselorId === counselorId;
+
+  const absentDays = metadataReady ? metadata.absentDays : [];
+
+  const selectedDate = metadataReady ? metadata.selectedDate : "";
+
+  const availabilityKey =
+    counselorId && selectedDate ? `${counselorId}:${selectedDate}` : null;
+
+  const availabilityReady =
+    Boolean(availabilityKey) && availability.key === availabilityKey;
+
+  const loadingMeta = !metadataReady;
+
+  const loadingSlots = Boolean(selectedDate) && !availabilityReady;
+
+  const selectedSlot =
+    selectedSlotData.key === availabilityKey ? selectedSlotData.slot : null;
+
   useEffect(() => {
-    if (!visible || !counselorId || dates.length === 0) return;
+    if (!counselorId || dates.length === 0) {
+      return undefined;
+    }
 
     let alive = true;
-    setStep(1);
-    setSelectedSlot(null);
-    setSelectedQuickReason("");
-    setReasonText("");
-    setLoadingMeta(true);
 
-    (async () => {
+    const loadMetadata = async () => {
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from("profiles")
           .select("absent_days")
           .eq("id", counselorId)
           .maybeSingle();
 
-        if (!alive) return;
+        if (error) {
+          throw error;
+        }
+
+        if (!alive) {
+          return;
+        }
+
         const normalizedAbsent = Array.isArray(data?.absent_days)
           ? data.absent_days.map(toLocalDateKey).filter(Boolean)
           : [];
-        setAbsentDays(normalizedAbsent);
+
+        const candidates = dates.filter(
+          (date) => !normalizedAbsent.includes(date.key),
+        );
 
         const now = new Date();
         const todayKey = toDateStr(now);
-        const candidates = dates.filter(
-          (d) => !normalizedAbsent.includes(d.key),
-        );
 
         let chosenDate = candidates[0]?.key || dates[0]?.key || "";
-        let chosenBusy = [];
+        let chosenBusy = null;
 
-        const todayCandidate = candidates.find((d) => d.key === todayKey);
+        const todayCandidate = candidates.find((date) => date.key === todayKey);
+
         if (todayCandidate) {
           const todayBusy = await loadBusyWindows(counselorId, todayKey);
-          if (!alive) return;
+
+          if (!alive) {
+            return;
+          }
+
           const todaySlots = buildSlots(todayKey, duration, todayBusy, now);
-          if (todaySlots.some((s) => s.available)) {
+
+          if (todaySlots.some((slot) => slot.available)) {
             chosenDate = todayKey;
             chosenBusy = todayBusy;
           } else {
-            const nextDay = candidates.find((d) => d.key > todayKey);
+            const nextDay = candidates.find((date) => date.key > todayKey);
+
             if (nextDay) {
               chosenDate = nextDay.key;
+
               chosenBusy = await loadBusyWindows(counselorId, nextDay.key);
-              if (!alive) return;
+
+              if (!alive) {
+                return;
+              }
             }
           }
         } else if (chosenDate) {
           chosenBusy = await loadBusyWindows(counselorId, chosenDate);
-          if (!alive) return;
+
+          if (!alive) {
+            return;
+          }
         }
 
-        setSelectedDate(chosenDate);
-        setBusy(chosenBusy);
-      } catch (err) {
-        console.error("Failed to load counselor availability:", err);
-      } finally {
-        if (alive) setLoadingMeta(false);
+        if (!alive) {
+          return;
+        }
+
+        if (chosenBusy && chosenDate) {
+          setAvailability({
+            key: `${counselorId}:${chosenDate}`,
+            rows: chosenBusy,
+          });
+        }
+
+        setMetadata({
+          counselorId,
+          absentDays: normalizedAbsent,
+          selectedDate: chosenDate,
+        });
+      } catch (error) {
+        console.error("Failed to load counselor availability:", error);
+
+        if (alive) {
+          setMetadata({
+            counselorId,
+            absentDays: [],
+            selectedDate: dates[0]?.key || "",
+          });
+        }
       }
-    })();
+    };
+
+    loadMetadata();
 
     return () => {
       alive = false;
     };
-  }, [visible, counselorId, duration, dates]);
+  }, [counselorId, dates, duration]);
 
   useEffect(() => {
-    if (!visible || step !== 1 || !counselorId || !selectedDate || loadingMeta)
-      return;
+    if (!availabilityKey || loadingMeta) {
+      return undefined;
+    }
+
+    if (availability.key === availabilityKey) {
+      return undefined;
+    }
 
     let alive = true;
-    setLoadingSlots(true);
-    setSelectedSlot(null);
 
-    loadBusyWindows(counselorId, selectedDate)
-      .then((rows) => alive && setBusy(rows))
-      .catch(() => alive && setBusy([]))
-      .finally(() => alive && setLoadingSlots(false));
+    const fetchAvailability = async () => {
+      try {
+        const rows = await loadBusyWindows(counselorId, selectedDate);
+
+        if (alive) {
+          setAvailability({
+            key: availabilityKey,
+            rows,
+          });
+        }
+      } catch (error) {
+        console.error("Failed to load selected date availability:", error);
+
+        if (alive) {
+          setAvailability({
+            key: availabilityKey,
+            rows: [],
+          });
+        }
+      }
+    };
+
+    fetchAvailability();
 
     return () => {
       alive = false;
     };
-  }, [visible, step, counselorId, selectedDate, loadingMeta]);
+  }, [
+    availabilityKey,
+    availability.key,
+    counselorId,
+    selectedDate,
+    loadingMeta,
+  ]);
 
   const isAbsentDay = Boolean(
     selectedDate && absentDays.includes(selectedDate),
   );
 
   const slots = useMemo(() => {
-    if (!selectedDate || isAbsentDay) return [];
-    return buildSlots(selectedDate, duration, busy, new Date());
-  }, [selectedDate, isAbsentDay, duration, busy]);
+    if (!selectedDate || isAbsentDay || !availabilityReady) {
+      return [];
+    }
 
-  if (!session) return null;
+    const busy = availability.key === availabilityKey ? availability.rows : [];
+
+    return buildSlots(selectedDate, duration, busy, new Date());
+  }, [
+    selectedDate,
+    isAbsentDay,
+    availabilityReady,
+    availability.key,
+    availabilityKey,
+    availability.rows,
+    duration,
+  ]);
+
+  const selectedSlotIsAvailable = slots.some(
+    (slot) => slot.start === selectedSlot && slot.available,
+  );
 
   const finalReason =
     reasonText.trim() || selectedQuickReason || "Cancelled by client";
 
-  const handleConfirmReschedule = async () => {
-    if (submitting || !counselorId || !selectedDate || selectedSlot == null)
+  const handleSelectDate = (dateKey) => {
+    if (submitting || absentDays.includes(dateKey)) {
       return;
+    }
+
+    setMetadata((previous) => ({
+      ...previous,
+      selectedDate: dateKey,
+    }));
+  };
+
+  const handleSelectSlot = (slotStart) => {
+    if (!availabilityKey || submitting) {
+      return;
+    }
+
+    setSelectedSlotData({
+      key: availabilityKey,
+      slot: slotStart,
+    });
+  };
+
+  const handleConfirmReschedule = async () => {
+    if (
+      submitting ||
+      !counselorId ||
+      !selectedDate ||
+      selectedSlot == null ||
+      !selectedSlotIsAvailable ||
+      loadingSlots
+    ) {
+      return;
+    }
+
     setSubmitting(true);
+
     try {
       const {
         data: { user },
         error: authError,
       } = await supabase.auth.getUser();
+
       if (authError || !user) {
         Alert.alert("Sign in required", "Please sign in to reschedule.");
         return;
@@ -322,13 +542,25 @@ export default function CancelSessionModal({
       const end = addMinutes(start, duration);
 
       const latestBusy = await loadBusyWindows(counselorId, selectedDate);
-      if (latestBusy.some((w) => start < w.end && end > w.start)) {
-        setBusy(latestBusy);
-        setSelectedSlot(null);
+
+      if (
+        latestBusy.some((window) => start < window.end && end > window.start)
+      ) {
+        setAvailability({
+          key: availabilityKey,
+          rows: latestBusy,
+        });
+
+        setSelectedSlotData({
+          key: availabilityKey,
+          slot: null,
+        });
+
         Alert.alert(
           "Time just taken",
           "That slot was just booked. Please choose another slot.",
         );
+
         return;
       }
 
@@ -350,8 +582,18 @@ export default function CancelSessionModal({
         return;
       }
 
-      await onCompleted({ action: "rescheduled" });
+      await onCompleted({
+        action: "rescheduled",
+      });
+
       onClose();
+    } catch (error) {
+      console.error("Reschedule error:", error);
+
+      Alert.alert(
+        "Reschedule failed",
+        error?.message || "Could not reschedule this session.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -363,19 +605,26 @@ export default function CancelSessionModal({
         "Reason required",
         "Please select or enter a reason for cancelling.",
       );
+
       return;
     }
+
     setStep(3);
   };
 
   const handleFinalCancel = async () => {
-    if (submitting) return;
+    if (submitting) {
+      return;
+    }
+
     setSubmitting(true);
+
     try {
       const {
         data: { user },
         error: authError,
       } = await supabase.auth.getUser();
+
       if (authError || !user) {
         Alert.alert("Sign in required", "Please sign in to cancel.");
         return;
@@ -397,8 +646,19 @@ export default function CancelSessionModal({
         return;
       }
 
-      await onCompleted({ action: "cancelled", reason: finalReason });
+      await onCompleted({
+        action: "cancelled",
+        reason: finalReason,
+      });
+
       setStep(4);
+    } catch (error) {
+      console.error("Cancellation error:", error);
+
+      Alert.alert(
+        "Cancellation failed",
+        error?.message || "Could not cancel this session.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -413,7 +673,7 @@ export default function CancelSessionModal({
 
   return (
     <Modal
-      visible={visible}
+      visible
       transparent
       statusBarTranslucent
       navigationBarTranslucent
@@ -423,7 +683,9 @@ export default function CancelSessionModal({
       <KeyboardAvoidingView
         style={[
           baseModalStyles.modalRoot,
-          keyboardOffset > 0 && { paddingBottom: keyboardOffset },
+          keyboardOffset > 0 && {
+            paddingBottom: keyboardOffset,
+          },
         ]}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
@@ -438,6 +700,7 @@ export default function CancelSessionModal({
 
           <View style={baseModalStyles.sheetHeader}>
             <Text style={baseModalStyles.sheetTitle}>{titleByStep[step]}</Text>
+
             <TouchableOpacity
               style={baseModalStyles.closeBtn}
               onPress={onClose}
@@ -477,19 +740,21 @@ export default function CancelSessionModal({
                 ) : (
                   <>
                     <Text style={styles.sectionLabel}>Available Dates</Text>
+
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
                       contentContainerStyle={styles.datesRow}
                     >
-                      {dates.map((d) => {
-                        const active = selectedDate === d.key;
-                        const absent = absentDays.includes(d.key);
+                      {dates.map((date) => {
+                        const active = selectedDate === date.key;
+                        const absent = absentDays.includes(date.key);
+
                         return (
                           <TouchableOpacity
-                            key={d.key}
+                            key={date.key}
                             disabled={absent || submitting}
-                            onPress={() => setSelectedDate(d.key)}
+                            onPress={() => handleSelectDate(date.key)}
                             style={[
                               styles.dateChip,
                               active && styles.dateChipActive,
@@ -502,15 +767,16 @@ export default function CancelSessionModal({
                                 active && styles.textActive,
                               ]}
                             >
-                              {d.weekday}
+                              {date.weekday}
                             </Text>
+
                             <Text
                               style={[
                                 styles.dateDay,
                                 active && styles.textActive,
                               ]}
                             >
-                              {d.dayLabel}
+                              {date.dayLabel}
                             </Text>
                           </TouchableOpacity>
                         );
@@ -520,6 +786,7 @@ export default function CancelSessionModal({
                     <Text style={styles.sectionLabel}>
                       Available Time Slots
                     </Text>
+
                     {loadingSlots ? (
                       <ActivityIndicator
                         color={PALETTE.accent}
@@ -534,12 +801,14 @@ export default function CancelSessionModal({
                       <View style={styles.slotsGrid}>
                         {slots.map((slot) => {
                           const isSelected = selectedSlot === slot.start;
+
                           const isDisabled = !slot.available || submitting;
+
                           return (
                             <TouchableOpacity
                               key={slot.start}
                               disabled={isDisabled}
-                              onPress={() => setSelectedSlot(slot.start)}
+                              onPress={() => handleSelectSlot(slot.start)}
                               style={[
                                 styles.slotChip,
                                 isSelected && styles.slotChipActive,
@@ -572,16 +841,17 @@ export default function CancelSessionModal({
                 </Text>
 
                 <View style={styles.chipsWrap}>
-                  {QUICK_REASONS.map((r) => {
-                    const active = selectedQuickReason === r;
+                  {QUICK_REASONS.map((reason) => {
+                    const active = selectedQuickReason === reason;
+
                     return (
                       <TouchableOpacity
-                        key={r}
+                        key={reason}
                         style={[
                           styles.reasonChip,
                           active && styles.reasonChipActive,
                         ]}
-                        onPress={() => setSelectedQuickReason(r)}
+                        onPress={() => setSelectedQuickReason(reason)}
                       >
                         <Text
                           style={[
@@ -589,7 +859,7 @@ export default function CancelSessionModal({
                             active && styles.textActive,
                           ]}
                         >
-                          {r}
+                          {reason}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -617,9 +887,11 @@ export default function CancelSessionModal({
                   size={24}
                   color={PALETTE.dotAlert || "#DC2626"}
                 />
+
                 <Text style={styles.warningTitle}>
                   This action is irreversible
                 </Text>
+
                 <Text style={styles.warningText}>
                   Once cancelled, this appointment cannot be restored. Your
                   recorded reason: “{finalReason}”.
@@ -634,9 +906,11 @@ export default function CancelSessionModal({
                   size={28}
                   color={PALETTE.accent || "#2E7D6B"}
                 />
+
                 <Text style={styles.doneTitle}>
                   Your session has been cancelled
                 </Text>
+
                 <Text style={styles.muted}>
                   For follow-up queries, refund support, or assistance, reach
                   out to our team:
@@ -651,6 +925,7 @@ export default function CancelSessionModal({
                     size={18}
                     color={PALETTE.accent}
                   />
+
                   <Text style={styles.contactText}>{SUPPORT_PHONE}</Text>
                 </TouchableOpacity>
 
@@ -663,6 +938,7 @@ export default function CancelSessionModal({
                     size={18}
                     color={PALETTE.accent}
                   />
+
                   <Text style={styles.contactText}>{SUPPORT_EMAIL}</Text>
                 </TouchableOpacity>
               </View>
@@ -675,9 +951,13 @@ export default function CancelSessionModal({
                 <TouchableOpacity
                   style={[
                     baseModalStyles.primaryBtn,
-                    (submitting || selectedSlot == null) && { opacity: 0.6 },
+                    (!selectedSlotIsAvailable ||
+                      loadingSlots ||
+                      submitting) && { opacity: 0.6 },
                   ]}
-                  disabled={submitting || selectedSlot == null}
+                  disabled={
+                    submitting || loadingSlots || !selectedSlotIsAvailable
+                  }
                   onPress={handleConfirmReschedule}
                 >
                   {submitting ? (
@@ -771,14 +1051,51 @@ export default function CancelSessionModal({
 }
 
 const styles = StyleSheet.create({
-  bodyScroll: { maxHeight: 420 },
-  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 14, gap: 12 },
-  stepIndicator: { fontSize: 12, fontWeight: "700", color: PALETTE.accent },
-  caption: { fontSize: 13, color: PALETTE.mutedText, lineHeight: 19 },
-  bold: { color: PALETTE.support, fontWeight: "700" },
-  sectionLabel: { fontSize: 13, fontWeight: "700", color: PALETTE.support },
-  muted: { fontSize: 13, color: PALETTE.mutedText, lineHeight: 19 },
-  datesRow: { gap: 8, paddingVertical: 2 },
+  bodyScroll: {
+    maxHeight: 420,
+  },
+
+  content: {
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 14,
+    gap: 12,
+  },
+
+  stepIndicator: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: PALETTE.accent,
+  },
+
+  caption: {
+    fontSize: 13,
+    color: PALETTE.mutedText,
+    lineHeight: 19,
+  },
+
+  bold: {
+    color: PALETTE.support,
+    fontWeight: "700",
+  },
+
+  sectionLabel: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+
+  muted: {
+    fontSize: 13,
+    color: PALETTE.mutedText,
+    lineHeight: 19,
+  },
+
+  datesRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+
   dateChip: {
     minWidth: 72,
     paddingVertical: 10,
@@ -790,13 +1107,30 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 2,
   },
+
   dateChipActive: {
     backgroundColor: PALETTE.accent || "#2E7D6B",
     borderColor: PALETTE.accent || "#2E7D6B",
   },
-  dateWeekday: { fontSize: 11, fontWeight: "600", color: PALETTE.mutedText },
-  dateDay: { fontSize: 13, fontWeight: "700", color: PALETTE.support },
-  slotsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+
+  dateWeekday: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: PALETTE.mutedText,
+  },
+
+  dateDay: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+
+  slotsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+
   slotChip: {
     paddingVertical: 9,
     paddingHorizontal: 12,
@@ -805,15 +1139,37 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E8E4DC",
   },
+
   slotChipActive: {
     backgroundColor: PALETTE.accent || "#2E7D6B",
     borderColor: PALETTE.accent || "#2E7D6B",
   },
-  slotText: { fontSize: 12, fontWeight: "700", color: PALETTE.support },
-  slotTextDisabled: { color: "#94A3B8", textDecorationLine: "line-through" },
-  textActive: { color: "#FFFFFF" },
-  chipDisabled: { opacity: 0.45 },
-  chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+
+  slotText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+
+  slotTextDisabled: {
+    color: "#94A3B8",
+    textDecorationLine: "line-through",
+  },
+
+  textActive: {
+    color: "#FFFFFF",
+  },
+
+  chipDisabled: {
+    opacity: 0.45,
+  },
+
+  chipsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+
   reasonChip: {
     paddingVertical: 8,
     paddingHorizontal: 12,
@@ -822,11 +1178,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E8E4DC",
   },
+
   reasonChipActive: {
     backgroundColor: PALETTE.accent || "#2E7D6B",
     borderColor: PALETTE.accent || "#2E7D6B",
   },
-  reasonChipText: { fontSize: 12, fontWeight: "600", color: PALETTE.support },
+
+  reasonChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: PALETTE.support,
+  },
+
   input: {
     minHeight: 88,
     borderRadius: 14,
@@ -838,6 +1201,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: PALETTE.support,
   },
+
   warningBox: {
     padding: 16,
     borderRadius: 14,
@@ -846,8 +1210,19 @@ const styles = StyleSheet.create({
     borderColor: "#FECACA",
     gap: 8,
   },
-  warningTitle: { fontSize: 15, fontWeight: "800", color: "#991B1B" },
-  warningText: { fontSize: 13, color: "#7F1D1D", lineHeight: 19 },
+
+  warningTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#991B1B",
+  },
+
+  warningText: {
+    fontSize: 13,
+    color: "#7F1D1D",
+    lineHeight: 19,
+  },
+
   doneBox: {
     padding: 16,
     borderRadius: 14,
@@ -856,7 +1231,13 @@ const styles = StyleSheet.create({
     borderColor: "#E8E4DC",
     gap: 10,
   },
-  doneTitle: { fontSize: 16, fontWeight: "800", color: PALETTE.support },
+
+  doneTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: PALETTE.support,
+  },
+
   contactRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -866,6 +1247,14 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: "#F8FAFC",
   },
-  contactText: { fontSize: 14, fontWeight: "700", color: PALETTE.support },
-  loader: { paddingVertical: 16 },
+
+  contactText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: PALETTE.support,
+  },
+
+  loader: {
+    paddingVertical: 16,
+  },
 });

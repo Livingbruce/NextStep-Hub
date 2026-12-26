@@ -116,7 +116,7 @@ export default function SuccessView({ role, firstName, onContinue }) {
           <Ionicons name="time-outline" size={20} color="#B45309" />
           <Text style={styles.successNoticeText}>
             You can sign in at any time to check your approval status. Full
-            access starts once you're approved.
+            access starts once you&apos;re approved.
           </Text>
         </Animated.View>
       )}

@@ -46,6 +46,7 @@ function truncateWithDots(text, maxChars) {
 
 function isSessionActiveNow(startIso, endIso, status, nowMs) {
   if (status === "pending_payment") return false;
+
   const startMs = startIso ? new Date(startIso).getTime() : NaN;
   if (Number.isNaN(startMs)) return false;
 
@@ -101,7 +102,13 @@ function SessionCardSkeleton({ isCompact, leftColWidth, avatarSize }) {
   );
 }
 
-export default function SessionCard({
+export default function SessionCard(props) {
+  return (
+    <SessionCardContent key={props.userId || "no-session-user"} {...props} />
+  );
+}
+
+function SessionCardContent({
   userId = null,
   session = null,
   index = 0,
@@ -113,6 +120,7 @@ export default function SessionCard({
 }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
+
   const initialSlice = getCachedSliceSync(
     DASHBOARD_SCOPES.SESSION,
     userId,
@@ -120,9 +128,11 @@ export default function SessionCard({
   );
 
   const [cardData, setCardData] = useState(initialSlice.data);
+
   const [loading, setLoading] = useState(
     Boolean(userId && !initialSlice.data && !session),
   );
+
   const [avatarError, setAvatarError] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -131,6 +141,7 @@ export default function SessionCard({
   const avatarSize = isCompact ? 54 : 62;
 
   const press = useSharedValue(1);
+
   const pressAnim = useAnimatedStyle(() => ({
     transform: [{ scale: press.get() }],
   }));
@@ -139,22 +150,20 @@ export default function SessionCard({
     const timer = setInterval(() => {
       setNowMs(Date.now());
     }, 30000);
+
     return () => clearInterval(timer);
   }, []);
 
   const loadSession = useCallback(async () => {
-    try {
-      if (!userId) {
-        setCardData(null);
-        setLoading(false);
-        return;
-      }
+    if (!userId) return;
 
+    try {
       const cached = await readCachedSliceAsync(
         DASHBOARD_SCOPES.SESSION,
         userId,
         null,
       );
+
       if (cached.data !== undefined) {
         setCardData(cached.data);
         setLoading(false);
@@ -163,6 +172,7 @@ export default function SessionCard({
       }
 
       const result = await syncSessionSlice(userId);
+
       setCardData(result?.data ?? null);
       setNowMs(Date.now());
       setAvatarError(false);
@@ -173,10 +183,8 @@ export default function SessionCard({
     }
   }, [userId]);
 
-  useEffect(() => {
-    loadSession();
-  }, [loadSession, refreshTrigger]);
-
+  // Load when the screen becomes active.
+  // Changes to refreshTrigger also reload the session while focused.
   useFocusEffect(
     useCallback(() => {
       loadSession();
@@ -185,8 +193,10 @@ export default function SessionCard({
 
   useEffect(() => {
     if (!userId) return;
+
     return subscribeDashboardScope(DASHBOARD_SCOPES.SESSION, (payload) => {
       if (payload.userId && payload.userId !== userId) return;
+
       setCardData(payload.data ?? null);
       setNowMs(Date.now());
       setAvatarError(false);
@@ -212,10 +222,13 @@ export default function SessionCard({
         <View style={styles.emptyIconBadge}>
           <Ionicons name="calendar-outline" size={20} color={PALETTE.accent} />
         </View>
+
         <Text style={styles.emptyTitle}>No upcoming session</Text>
+
         <Text style={styles.emptySubtitle}>
-          You don't have a session scheduled right now.
+          You don&apos;t have a session scheduled right now.
         </Text>
+
         <TouchableOpacity
           style={styles.emptyActionBtn}
           onPress={() => {
@@ -235,6 +248,7 @@ export default function SessionCard({
   }
 
   const isVideo = Boolean(activeData.isVirtual);
+
   const canJoin = isSessionActiveNow(
     activeData.startTime || activeData.dateTime,
     activeData.endTime,
@@ -404,10 +418,10 @@ export default function SessionCard({
               disabled={!canJoin}
               onPressIn={() => {
                 if (!canJoin) return;
-                press.value = withSpring(0.97);
+                press.set(withSpring(0.97));
               }}
               onPressOut={() => {
-                press.value = withSpring(1);
+                press.set(withSpring(1));
               }}
               onPress={() => {
                 if (!canJoin) return;

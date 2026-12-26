@@ -1,7 +1,7 @@
-import notifee from "@notifee/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { Linking, Platform } from "react-native";
+import notifee from "react-native-notify-kit";
 
 const KEY = "@call_setup_done_v1";
 const pkg = () => Constants.expoConfig?.android?.package;

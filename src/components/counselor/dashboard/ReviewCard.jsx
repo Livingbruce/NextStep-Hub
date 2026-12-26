@@ -86,7 +86,7 @@ export default function ReviewCard({ review, index = 0, expanded, onToggle }) {
         </View>
 
         <Text style={cd.reviewText} numberOfLines={expanded ? undefined : 2}>
-          "{review.feedback_text || "No written review provided."}"
+          &quot;{review.feedback_text || "No written review provided."}&quot;
         </Text>
 
         {expanded && (

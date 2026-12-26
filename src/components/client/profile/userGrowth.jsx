@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Modal,
   Pressable,
@@ -23,6 +23,7 @@ function UserGrowthSkeleton() {
   return (
     <View style={styles.growthSection} accessibilityLabel="Loading journey">
       <Text style={styles.sectionHeading}>NextStep Progress / Growth</Text>
+
       <View style={[styles.journeyCard, { gap: 10 }]}>
         <View style={styles.journeyTopRow}>
           <SkeletonBlock
@@ -31,6 +32,7 @@ function UserGrowthSkeleton() {
             height={16}
             radius={6}
           />
+
           <SkeletonBlock
             progress={progress}
             width={76}
@@ -38,25 +40,54 @@ function UserGrowthSkeleton() {
             radius={8}
           />
         </View>
+
         <SkeletonBlock
           progress={progress}
           width="100%"
           height={8}
           radius={999}
         />
+
         <SkeletonBlock progress={progress} width="65%" height={13} radius={6} />
       </View>
     </View>
   );
 }
 
-export default function UserGrowth({
+export default function UserGrowth(props) {
+  const {
+    journey,
+    steps = DEFAULT_STEPS,
+    currentStep = 4,
+    loading = false,
+    error = null,
+    onRetry = null,
+    onPressJourney,
+  } = props;
+
+  const growthKey = `${currentStep}-${loading ? "loading" : "loaded"}`;
+
+  return (
+    <UserGrowthContent
+      key={growthKey}
+      journey={journey}
+      steps={steps}
+      currentStep={currentStep}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      onPressJourney={onPressJourney}
+    />
+  );
+}
+
+function UserGrowthContent({
   journey,
-  steps = DEFAULT_STEPS,
-  currentStep = 4,
-  loading = false,
-  error = null,
-  onRetry = null,
+  steps,
+  currentStep,
+  loading,
+  error,
+  onRetry,
   onPressJourney,
 }) {
   const {
@@ -69,10 +100,6 @@ export default function UserGrowth({
   const [sheetVisible, setSheetVisible] = useState(false);
   const [expandedStep, setExpandedStep] = useState(currentStep);
 
-  useEffect(() => {
-    setExpandedStep(currentStep);
-  }, [currentStep]);
-
   if (loading) {
     return <UserGrowthSkeleton />;
   }
@@ -81,6 +108,7 @@ export default function UserGrowth({
     return (
       <View style={styles.growthSection}>
         <Text style={styles.sectionHeading}>NextStep Progress / Growth</Text>
+
         <View
           style={[
             styles.journeyCard,
@@ -92,6 +120,7 @@ export default function UserGrowth({
           ]}
         >
           <Text style={styles.milestoneText}>{error}</Text>
+
           {onRetry ? (
             <TouchableOpacity onPress={onRetry}>
               <Text style={{ color: PROFILE_PALETTE.teal, fontWeight: "700" }}>
@@ -109,7 +138,10 @@ export default function UserGrowth({
   const handleOpenSheet = () => {
     setExpandedStep(currentStep);
     setSheetVisible(true);
-    if (onPressJourney) onPressJourney();
+
+    if (onPressJourney) {
+      onPressJourney();
+    }
   };
 
   const handleToggleStep = (stepNumber) => {
@@ -127,6 +159,7 @@ export default function UserGrowth({
       >
         <View style={styles.journeyTopRow}>
           <Text style={styles.journeyTitle}>{title}</Text>
+
           <View style={styles.xpBadge}>
             <Text style={styles.xpBadgeText}>{xpLabel}</Text>
           </View>
@@ -158,6 +191,7 @@ export default function UserGrowth({
             <View style={modalStyles.headerRow}>
               <View>
                 <Text style={modalStyles.title}>Journey Roadmap</Text>
+
                 <Text style={modalStyles.subtitle}>
                   {milestoneText} • {xpLabel}
                 </Text>
@@ -181,6 +215,7 @@ export default function UserGrowth({
               {steps.map((item) => {
                 const isCurrent =
                   item.status === "current" || item.step === currentStep;
+
                 const isCompleted = item.status === "completed";
                 const isExpanded = expandedStep === item.step;
 
@@ -233,6 +268,7 @@ export default function UserGrowth({
                           <Text style={modalStyles.stepTitle}>
                             Step {item.step}: {item.title}
                           </Text>
+
                           <View style={modalStyles.stepMetaRow}>
                             <Text
                               style={[
@@ -246,6 +282,7 @@ export default function UserGrowth({
                                   ? "Completed"
                                   : "Upcoming"}
                             </Text>
+
                             <Text style={modalStyles.stepXpText}>
                               {item.xp}
                             </Text>
@@ -265,6 +302,7 @@ export default function UserGrowth({
                         <Text style={modalStyles.stepDescription}>
                           {item.summary}
                         </Text>
+
                         <Text style={modalStyles.stepFocus}>{item.focus}</Text>
                       </View>
                     ) : null}

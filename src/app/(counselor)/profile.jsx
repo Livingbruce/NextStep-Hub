@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { decode } from "base64-arraybuffer";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -26,6 +26,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+
 import { supabase } from "../../../libs/supabase";
 import PressableScale from "../../components/client/appointments/PressableScale";
 import {
@@ -36,6 +37,7 @@ import ProfileSkeleton from "../../components/counselor/profile/ProfileSkeleton"
 import { pf } from "../../styles/(counselor)/profileUi";
 
 const GENDERS = ["Male", "Female", "Prefer not to say"];
+
 const RELATIONSHIPS = [
   "Single",
   "Married",
@@ -45,6 +47,7 @@ const RELATIONSHIPS = [
   "Widowed",
   "Prefer not to say",
 ];
+
 const SPECIALIZATIONS = [
   "Career Transitions",
   "Youth Mentorship",
@@ -103,6 +106,7 @@ function Section({ title, icon, index, children }) {
         </View>
         <Text style={pf.cardTitle}>{title}</Text>
       </View>
+
       {children}
     </Animated.View>
   );
@@ -110,10 +114,14 @@ function Section({ title, icon, index, children }) {
 
 function Completion({ percent, hint }) {
   const pct = useSharedValue(0);
+
   useEffect(() => {
     pct.set(withTiming(percent, { duration: 700 }));
   }, [percent, pct]);
-  const fill = useAnimatedStyle(() => ({ width: `${pct.get()}%` }));
+
+  const fill = useAnimatedStyle(() => ({
+    width: `${pct.get()}%`,
+  }));
 
   return (
     <Animated.View
@@ -124,11 +132,14 @@ function Completion({ percent, hint }) {
         <Text style={pf.cTitle}>
           {percent === 100 ? "Profile complete" : "Profile completion"}
         </Text>
+
         <Text style={pf.cPct}>{percent}%</Text>
       </View>
+
       <View style={pf.track}>
         <Animated.View style={[pf.fill, fill]} />
       </View>
+
       {!!hint && <Text style={pf.cHint}>{hint}</Text>}
     </Animated.View>
   );
@@ -149,92 +160,143 @@ export default function CounselorProfile() {
   const [customSpec, setCustomSpec] = useState("");
 
   const saved = useRef(EMPTY);
-  const hasLoaded = useRef(false);
 
-  const set = (f) => (v) => setProfile((p) => ({ ...p, [f]: v }));
-  const buzz = (t) => Haptics.notificationAsync(t).catch(() => {});
+  const set = (field) => (value) =>
+    setProfile((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
 
-  useEffect(() => {
-    fetchProfile();
-  }, []);
+  const buzz = (type) => Haptics.notificationAsync(type).catch(() => {});
 
   /* ------------------------------- load ------------------------------- */
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      throw new Error("AUTH_REQUIRED");
+    }
+
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .single();
+
+    if (error) throw error;
+
+    const next = {
+      firstName: data.first_name || "",
+      middleName: data.middle_name || "",
+      surname: data.surname || "",
+      email: data.email || user.email || "",
+      phoneNo: data.phone_no || "",
+      altPhoneNo: data.alt_phone_no || "",
+      role: data.role || "Counselor",
+      age: data.age != null ? String(data.age) : "",
+      yearsOfExperience:
+        data.years_of_experience != null
+          ? String(data.years_of_experience)
+          : "",
+      relationshipStatus: data.relationship_status || "",
+      religion: data.religion || "",
+      gender: data.gender || "",
+      specializations: Array.isArray(data.specializations)
+        ? data.specializations
+        : [],
+      about: data.about || "",
+      avatarUrl: data.avatar_url || null,
+    };
+
+    return {
+      profile: next,
+      userId: user.id,
+    };
+  }, []);
+
+  /* ---------------------------- initial load --------------------------- */
+
+  useEffect(() => {
+    let active = true;
+
+    fetchProfile()
+      .then((result) => {
+        if (!active) return;
+
+        saved.current = result.profile;
+        setUserId(result.userId);
+        setProfile(result.profile);
+        setImageError(false);
+      })
+      .catch((error) => {
+        if (!active) return;
+
+        console.error("Profile fetch error:", error);
+
+        if (error.message === "AUTH_REQUIRED") {
+          Alert.alert("Authentication error", "Please log in again.");
+        } else {
+          Alert.alert("Couldn't load profile", "Pull down to try again.");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchProfile]);
+
+  const onRefresh = async () => {
+    if (isEditing) return;
+
+    setRefreshing(true);
+
     try {
-      if (!hasLoaded.current) setLoading(true);
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
-      if (userError || !user) {
-        Alert.alert("Authentication error", "Please log in again.");
-        return;
-      }
-      setUserId(user.id);
+      const result = await fetchProfile();
 
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .single();
-      if (error) throw error;
-
-      const next = {
-        firstName: data.first_name || "",
-        middleName: data.middle_name || "",
-        surname: data.surname || "",
-        email: data.email || user.email || "",
-        phoneNo: data.phone_no || "",
-        altPhoneNo: data.alt_phone_no || "",
-        role: data.role || "Counselor",
-        age: data.age != null ? String(data.age) : "",
-        yearsOfExperience:
-          data.years_of_experience != null
-            ? String(data.years_of_experience)
-            : "",
-        relationshipStatus: data.relationship_status || "",
-        religion: data.religion || "",
-        gender: data.gender || "",
-        specializations: Array.isArray(data.specializations)
-          ? data.specializations
-          : [],
-        about: data.about || "",
-        avatarUrl: data.avatar_url || null,
-      };
-      saved.current = next;
-      setProfile(next);
+      saved.current = result.profile;
+      setUserId(result.userId);
+      setProfile(result.profile);
       setImageError(false);
-      hasLoaded.current = true;
-    } catch (e) {
-      console.error("Profile fetch error:", e);
-      Alert.alert("Couldn't load profile", "Pull down to try again.");
+    } catch (error) {
+      console.error("Profile refresh error:", error);
+
+      if (error.message === "AUTH_REQUIRED") {
+        Alert.alert("Authentication error", "Please log in again.");
+      } else {
+        Alert.alert("Couldn't load profile", "Pull down to try again.");
+      }
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   };
 
-  const onRefresh = () => {
-    if (isEditing) return setRefreshing(false);
-    setRefreshing(true);
-    fetchProfile();
-  };
-
   /* ------------------------------ avatar ------------------------------ */
+
   const initials = () =>
     `${profile.firstName.trim().charAt(0)}${profile.surname.trim().charAt(0)}`.toUpperCase() ||
     "C";
 
   const pickImage = async () => {
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
         Alert.alert(
           "Permission needed",
           "Allow access to your photos to update your picture.",
         );
         return;
       }
+
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: false,
@@ -242,96 +304,135 @@ export default function CounselorProfile() {
         quality: 0.7,
         base64: true,
       });
+
       if (result.canceled || !result.assets?.length) return;
+
       const asset = result.assets[0];
+
       if (!asset.base64) {
         Alert.alert("Upload failed", "Could not read the selected image.");
         return;
       }
+
       await uploadImage(asset);
-    } catch (e) {
-      console.error("Image picker error:", e);
-      Alert.alert("Error", e?.message || "Could not select the image.");
+    } catch (error) {
+      console.error("Image picker error:", error);
+      Alert.alert("Error", error?.message || "Could not select the image.");
     }
   };
 
   const uploadImage = async (asset) => {
     try {
       setUploading(true);
+
       const {
         data: { user },
         error: userError,
       } = await supabase.auth.getUser();
+
       if (userError || !user) {
         Alert.alert("Session expired", "Please log in again.");
         return;
       }
 
       let ext = asset.uri?.split(".").pop()?.toLowerCase() || "jpeg";
+
       if (ext === "jpg") ext = "jpeg";
-      if (!["jpeg", "png", "webp"].includes(ext)) ext = "jpeg";
+
+      if (!["jpeg", "png", "webp"].includes(ext)) {
+        ext = "jpeg";
+      }
+
       const fileName = `${user.id}/${Date.now()}.${ext}`;
 
-      const { error: upErr } = await supabase.storage
+      const { error: uploadError } = await supabase.storage
         .from("avatars")
         .upload(fileName, decode(asset.base64), {
           contentType: `image/${ext}`,
           upsert: false,
         });
-      if (upErr) throw upErr;
+
+      if (uploadError) throw uploadError;
 
       const {
         data: { publicUrl },
       } = supabase.storage.from("avatars").getPublicUrl(fileName);
-      if (!publicUrl) throw new Error("Could not generate the image URL.");
 
-      const { error: updErr } = await supabase
+      if (!publicUrl) {
+        throw new Error("Could not generate the image URL.");
+      }
+
+      const { error: updateError } = await supabase
         .from("profiles")
         .update({ avatar_url: publicUrl })
         .eq("id", user.id);
-      if (updErr) throw updErr;
 
-      saved.current = { ...saved.current, avatarUrl: publicUrl };
-      setProfile((p) => ({ ...p, avatarUrl: publicUrl }));
+      if (updateError) throw updateError;
+
+      saved.current = {
+        ...saved.current,
+        avatarUrl: publicUrl,
+      };
+
+      setProfile((previous) => ({
+        ...previous,
+        avatarUrl: publicUrl,
+      }));
+
       setImageError(false);
+
       buzz(Haptics.NotificationFeedbackType.Success);
-    } catch (e) {
-      console.error("Upload error:", e);
+    } catch (error) {
+      console.error("Upload error:", error);
+
       buzz(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Upload failed", e?.message || "Could not upload image.");
+
+      Alert.alert("Upload failed", error?.message || "Could not upload image.");
     } finally {
       setUploading(false);
     }
   };
 
   /* ------------------------------ specs ------------------------------ */
+
   const toggleSpec = (item) => {
     Haptics.selectionAsync().catch(() => {});
-    setProfile((p) => ({
-      ...p,
-      specializations: p.specializations.includes(item)
-        ? p.specializations.filter((s) => s !== item)
-        : [...p.specializations, item],
+
+    setProfile((previous) => ({
+      ...previous,
+      specializations: previous.specializations.includes(item)
+        ? previous.specializations.filter((spec) => spec !== item)
+        : [...previous.specializations, item],
     }));
   };
 
   const addCustomSpec = () => {
-    const t = customSpec.trim();
-    if (!t) return;
+    const value = customSpec.trim();
+
+    if (!value) return;
+
     if (
-      !profile.specializations.some((s) => s.toLowerCase() === t.toLowerCase())
+      !profile.specializations.some(
+        (spec) => spec.toLowerCase() === value.toLowerCase(),
+      )
     ) {
-      setProfile((p) => ({ ...p, specializations: [...p.specializations, t] }));
+      setProfile((previous) => ({
+        ...previous,
+        specializations: [...previous.specializations, value],
+      }));
     }
+
     setCustomSpec("");
   };
 
   /* ------------------------------- save ------------------------------- */
+
   const handleSave = async () => {
     if (!userId) return;
-    const warn = (title, msg) => {
+
+    const warn = (title, message) => {
       buzz(Haptics.NotificationFeedbackType.Warning);
-      Alert.alert(title, msg);
+      Alert.alert(title, message);
     };
 
     if (
@@ -344,24 +445,31 @@ export default function CounselorProfile() {
         "First name, surname and phone number are required.",
       );
     }
+
     if (profile.age) {
-      const a = parseInt(profile.age, 10);
-      if (Number.isNaN(a) || a < 18 || a > 100)
+      const age = parseInt(profile.age, 10);
+
+      if (Number.isNaN(age) || age < 18 || age > 100) {
         return warn("Check your age", "Enter an age between 18 and 100.");
+      }
     }
+
     if (profile.yearsOfExperience) {
-      const y = parseInt(profile.yearsOfExperience, 10);
-      if (Number.isNaN(y) || y < 0 || y > 60)
+      const years = parseInt(profile.yearsOfExperience, 10);
+
+      if (Number.isNaN(years) || years < 0 || years > 60) {
         return warn(
           "Check experience",
           "Enter years of experience between 0 and 60.",
         );
+      }
     }
 
     try {
       setSaving(true);
+
       const fullName = [profile.firstName, profile.middleName, profile.surname]
-        .map((s) => s.trim())
+        .map((value) => value.trim())
         .filter(Boolean)
         .join(" ");
 
@@ -386,16 +494,20 @@ export default function CounselorProfile() {
           updated_at: new Date().toISOString(),
         })
         .eq("id", userId);
+
       if (error) throw error;
 
       saved.current = profile;
       setIsEditing(false);
       setCustomSpec("");
+
       buzz(Haptics.NotificationFeedbackType.Success);
-    } catch (e) {
-      console.error("Save error:", e);
+    } catch (error) {
+      console.error("Save error:", error);
+
       buzz(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Couldn't save", e?.message || "Unable to save profile.");
+
+      Alert.alert("Couldn't save", error?.message || "Unable to save profile.");
     } finally {
       setSaving(false);
     }
@@ -408,10 +520,13 @@ export default function CounselorProfile() {
   };
 
   /* ---------------------------- completion ---------------------------- */
-  const missing = TRACKED.filter(([k]) => !filled(profile[k]));
+
+  const missing = TRACKED.filter(([key]) => !filled(profile[key]));
+
   const percent = Math.round(
     ((TRACKED.length - missing.length) / TRACKED.length) * 100,
   );
+
   const hint = missing.length ? `Add ${missing[0][1]} to keep going.` : "";
 
   const fullName = [profile.firstName, profile.middleName, profile.surname]
@@ -420,10 +535,13 @@ export default function CounselorProfile() {
 
   const specOptions = [
     ...SPECIALIZATIONS,
-    ...profile.specializations.filter((s) => !SPECIALIZATIONS.includes(s)),
+    ...profile.specializations.filter(
+      (spec) => !SPECIALIZATIONS.includes(spec),
+    ),
   ];
 
   /* ----------------------------- sections ----------------------------- */
+
   const nameCard = isEditing && (
     <Section key="name" title="Full name" icon="id-card-outline" index={0}>
       <Field
@@ -433,6 +551,7 @@ export default function CounselorProfile() {
         onChangeText={set("firstName")}
         autoCapitalize="words"
       />
+
       <Field
         label="Middle name (optional)"
         editing
@@ -440,6 +559,7 @@ export default function CounselorProfile() {
         onChangeText={set("middleName")}
         autoCapitalize="words"
       />
+
       <Field
         label="Surname"
         editing
@@ -463,6 +583,7 @@ export default function CounselorProfile() {
         editing={isEditing}
         hint="Email can't be changed here."
       />
+
       <Field
         label="Phone number"
         value={profile.phoneNo}
@@ -471,6 +592,7 @@ export default function CounselorProfile() {
         keyboardType="phone-pad"
         placeholder="07XX XXX XXX"
       />
+
       <Field
         label="Alternative phone"
         value={profile.altPhoneNo}
@@ -495,10 +617,11 @@ export default function CounselorProfile() {
           isEditing ? profile.age : profile.age ? `${profile.age} years` : ""
         }
         editing={isEditing}
-        onChangeText={(t) => set("age")(t.replace(/[^0-9]/g, ""))}
+        onChangeText={(value) => set("age")(value.replace(/[^0-9]/g, ""))}
         keyboardType="number-pad"
         maxLength={3}
       />
+
       <Field
         label="Years of experience"
         value={
@@ -509,10 +632,13 @@ export default function CounselorProfile() {
               : ""
         }
         editing={isEditing}
-        onChangeText={(t) => set("yearsOfExperience")(t.replace(/[^0-9]/g, ""))}
+        onChangeText={(value) =>
+          set("yearsOfExperience")(value.replace(/[^0-9]/g, ""))
+        }
         keyboardType="number-pad"
         maxLength={2}
       />
+
       <OptionChips
         label="Gender"
         options={GENDERS}
@@ -520,6 +646,7 @@ export default function CounselorProfile() {
         editing={isEditing}
         onChange={set("gender")}
       />
+
       <OptionChips
         label="Relationship status"
         options={RELATIONSHIPS}
@@ -527,6 +654,7 @@ export default function CounselorProfile() {
         editing={isEditing}
         onChange={set("relationshipStatus")}
       />
+
       <Field
         label="Religion"
         value={profile.religion}
@@ -545,30 +673,39 @@ export default function CounselorProfile() {
       index={3}
     >
       <View style={pf.chips}>
-        {(isEditing ? specOptions : profile.specializations).map((s) => {
-          const on = profile.specializations.includes(s);
+        {(isEditing ? specOptions : profile.specializations).map((spec) => {
+          const selected = profile.specializations.includes(spec);
+
           return (
             <PressableScale
-              key={s}
+              key={spec}
               scaleTo={0.94}
               disabled={!isEditing}
-              style={[pf.chip, on && pf.chipOn]}
-              onPress={() => toggleSpec(s)}
+              style={[pf.chip, selected && pf.chipOn]}
+              onPress={() => toggleSpec(spec)}
             >
-              <Text style={[pf.chipText, on && pf.chipTextOn]}>{s}</Text>
+              <Text style={[pf.chipText, selected && pf.chipTextOn]}>
+                {spec}
+              </Text>
             </PressableScale>
           );
         })}
+
         {!isEditing && profile.specializations.length === 0 && (
           <Text style={[pf.value, pf.muted]}>None added yet.</Text>
         )}
       </View>
+
       {isEditing && (
         <Animated.View entering={FadeIn.duration(200)} style={pf.addRow}>
           <View
             style={[
               pf.inputBox,
-              { flex: 1, borderColor: "#CBD5E1", backgroundColor: "#F8FAFC" },
+              {
+                flex: 1,
+                borderColor: "#CBD5E1",
+                backgroundColor: "#F8FAFC",
+              },
             ]}
           >
             <TextInput
@@ -582,6 +719,7 @@ export default function CounselorProfile() {
               selectionColor="#1E3A8A"
             />
           </View>
+
           <PressableScale
             haptic
             style={pf.addBtn}
@@ -611,6 +749,8 @@ export default function CounselorProfile() {
       />
     </Section>
   );
+
+  /* -------------------------------- UI -------------------------------- */
 
   return (
     <SafeAreaView style={pf.container} edges={["top"]}>
@@ -650,6 +790,7 @@ export default function CounselorProfile() {
                     >
                       <Text style={pf.cancelText}>Cancel</Text>
                     </PressableScale>
+
                     <PressableScale
                       haptic
                       style={[pf.editBtn, pf.saveBtn]}
@@ -709,6 +850,7 @@ export default function CounselorProfile() {
                         <Text style={pf.avatarInitials}>{initials()}</Text>
                       </View>
                     )}
+
                     {uploading && (
                       <Animated.View
                         entering={FadeIn}
@@ -718,6 +860,7 @@ export default function CounselorProfile() {
                         <ActivityIndicator color="#FFFFFF" />
                       </Animated.View>
                     )}
+
                     <PressableScale
                       haptic
                       scaleTo={0.88}
@@ -737,6 +880,7 @@ export default function CounselorProfile() {
                   </View>
 
                   <Text style={pf.name}>{fullName || "Counselor"}</Text>
+
                   <View style={pf.roleChip}>
                     <Ionicons
                       name="shield-checkmark"
@@ -756,6 +900,7 @@ export default function CounselorProfile() {
                       {contact}
                       {personal}
                     </View>
+
                     <View style={pf.column}>
                       {specs}
                       {bio}

@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -13,7 +12,6 @@ import { styles } from "../../styles/(auth)/statusScreen";
 import { useAuth } from "../_layout";
 
 export default function SuspendedScreen() {
-  const router = useRouter();
   const auth = useAuth();
   const logout = auth?.logout;
 

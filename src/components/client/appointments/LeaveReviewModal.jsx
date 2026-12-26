@@ -22,24 +22,35 @@ const STAR_SIZE = 38;
 const STAR_GAP = 8;
 const TOTAL_STARS = 5;
 
+function getInitialRating(existingReview) {
+  if (!existingReview) return 1;
+
+  const savedRating = Number(existingReview.rating);
+
+  return Number.isFinite(savedRating) ? savedRating : 1;
+}
+
+function getInitialFeedback(existingReview) {
+  return existingReview?.feedback_text || "";
+}
+
 function useKeyboardOffset(active = true) {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   useEffect(() => {
-    if (!active) {
-      setKeyboardHeight(0);
-      return;
-    }
+    if (!active) return undefined;
 
     const showEvent =
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+
     const hideEvent =
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      const h = e?.endCoordinates?.height ?? 0;
-      setKeyboardHeight(h > 0 ? h : 0);
+      const height = e?.endCoordinates?.height ?? 0;
+      setKeyboardHeight(height > 0 ? height : 0);
     });
+
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardHeight(0);
     });
@@ -50,7 +61,7 @@ function useKeyboardOffset(active = true) {
     };
   }, [active]);
 
-  return keyboardHeight;
+  return active ? keyboardHeight : 0;
 }
 
 function StarDisplayRow({ value = 0, size = 28, gap = 6 }) {
@@ -106,8 +117,6 @@ function StarDisplayRow({ value = 0, size = 28, gap = 6 }) {
 function HalfStarRow({ value, onChange, disabled = false }) {
   const trackRef = useRef(null);
   const trackMetricsRef = useRef({ pageX: 0, width: 0 });
-  const latestOnChange = useRef(onChange);
-  latestOnChange.current = onChange;
 
   const measureTrack = () => {
     trackRef.current?.measureInWindow((x, _y, width) => {
@@ -119,18 +128,24 @@ function HalfStarRow({ value, onChange, disabled = false }) {
 
   const applyFromPageX = (pageX) => {
     const { pageX: startX, width } = trackMetricsRef.current;
+
     const fallbackWidth =
       TOTAL_STARS * STAR_SIZE + (TOTAL_STARS - 1) * STAR_GAP;
+
     const totalWidth = width > 0 ? width : fallbackWidth;
 
     const relX = Math.max(0, Math.min(totalWidth, pageX - startX));
     const slot = totalWidth / TOTAL_STARS;
+
     const starIndex = Math.min(TOTAL_STARS - 1, Math.floor(relX / slot));
+
     const offsetInStar = relX - starIndex * slot;
 
     const next = offsetInStar <= slot * 0.5 ? starIndex + 0.5 : starIndex + 1;
+
     const clamped = Math.max(1, Math.min(TOTAL_STARS, next));
-    latestOnChange.current(clamped);
+
+    onChange(clamped);
   };
 
   const trackWidth = TOTAL_STARS * STAR_SIZE + (TOTAL_STARS - 1) * STAR_GAP;
@@ -210,37 +225,59 @@ export default function LeaveReviewModal({
   onClose = () => {},
   onSubmit = async () => {},
 }) {
-  const [rating, setRating] = useState(1);
-  const [feedbackText, setFeedbackText] = useState("");
-  const prevOpenKeyRef = useRef(null);
+  const sessionId = session?.id ? String(session.id) : "no-session";
+
+  const reviewKey = [
+    sessionId,
+    visible ? "open" : "closed",
+    existingReview?.id || "new",
+    existingReview?.rating ?? "",
+    existingReview?.feedback_text ?? "",
+  ].join(":");
+
+  if (!session) return null;
+
+  return (
+    <LeaveReviewModalContent
+      key={reviewKey}
+      visible={visible}
+      session={session}
+      existingReview={existingReview}
+      submitting={submitting}
+      onClose={onClose}
+      onSubmit={onSubmit}
+    />
+  );
+}
+
+function LeaveReviewModalContent({
+  visible,
+  session,
+  existingReview,
+  submitting,
+  onClose,
+  onSubmit,
+}) {
+  const [rating, setRating] = useState(() => getInitialRating(existingReview));
+
+  const [feedbackText, setFeedbackText] = useState(() =>
+    getInitialFeedback(existingReview),
+  );
+
   const keyboardOffset = useKeyboardOffset(visible);
 
   const isLocked = Boolean(existingReview);
 
-  useEffect(() => {
-    const openKey = visible && session?.id ? String(session.id) : null;
-    if (openKey && openKey !== prevOpenKeyRef.current) {
-      if (existingReview) {
-        const savedRating = Number(existingReview.rating);
-        setRating(Number.isFinite(savedRating) ? savedRating : 1);
-        setFeedbackText(existingReview.feedback_text || "");
-      } else {
-        setRating(1);
-        setFeedbackText("");
-      }
-    }
-    prevOpenKeyRef.current = openKey;
-  }, [visible, session?.id, existingReview]);
-
-  if (!session) return null;
-
   const handleConfirm = async () => {
     if (submitting || isLocked) return;
+
     const normalizedRating = Math.max(
       1,
       Math.min(5, Math.round(Number(rating) * 2) / 2),
     );
+
     const trimmedFeedback = feedbackText.trim();
+
     await onSubmit({
       rating: normalizedRating,
       feedback_text: trimmedFeedback || null,
@@ -277,6 +314,7 @@ export default function LeaveReviewModal({
             <Text style={baseModalStyles.sheetTitle}>
               {isLocked ? "Review Submitted" : "Leave a Review"}
             </Text>
+
             <TouchableOpacity
               style={baseModalStyles.closeBtn}
               onPress={onClose}
@@ -297,6 +335,7 @@ export default function LeaveReviewModal({
                   size={20}
                   color={PALETTE.accent || "#2E7D6B"}
                 />
+
                 <Text style={styles.successText}>
                   Your review has been submitted and cannot be changed.
                 </Text>
@@ -311,6 +350,7 @@ export default function LeaveReviewModal({
 
               <View style={styles.ratingBox}>
                 <StarDisplayRow value={rating} size={30} gap={6} />
+
                 <Text style={styles.ratingValueText}>
                   {Number(rating).toFixed(1)} / 5.0
                 </Text>
@@ -318,6 +358,7 @@ export default function LeaveReviewModal({
 
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Comment</Text>
+
                 <View style={styles.readonlyBox}>
                   <Text style={styles.readonlyComment}>
                     {feedbackText.trim()
@@ -343,9 +384,11 @@ export default function LeaveReviewModal({
                   onChange={setRating}
                   disabled={submitting}
                 />
+
                 <Text style={styles.ratingValueText}>
                   {rating.toFixed(1)} / 5.0
                 </Text>
+
                 <Text style={styles.ratingHint}>
                   Tap a star or drag across the row for half stars (min 1.0)
                 </Text>
@@ -353,6 +396,7 @@ export default function LeaveReviewModal({
 
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Comment (optional)</Text>
+
                 <TextInput
                   style={styles.input}
                   value={feedbackText}

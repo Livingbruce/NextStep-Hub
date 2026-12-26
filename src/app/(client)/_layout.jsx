@@ -251,6 +251,7 @@ const OriginalFloatingTabBar = memo(function OriginalFloatingTabBar({
   const bottomOffset = Math.max(insets.bottom, 10);
 
   const activeRouteName = state.routes[state.index]?.name;
+
   const isTabRoute = TABS.some((tab) => tab.routeName === activeRouteName);
 
   const activeIndex = Math.max(
@@ -259,30 +260,36 @@ const OriginalFloatingTabBar = memo(function OriginalFloatingTabBar({
   );
 
   const progress = useSharedValue(activeIndex);
+
   const navigationPending = useRef(false);
   const requestedIndex = useRef(null);
   const navigationFrame = useRef(null);
 
-  const [measured, setMeasured] = useState(() =>
-    TABS.map((tab) => Math.ceil(tab.label.length * m.fontSize * 0.56)),
+  // Calculate fallback label widths directly from current metrics.
+  const estimatedWidths = useMemo(
+    () => TABS.map((tab) => Math.ceil(tab.label.length * m.fontSize * 0.56)),
+    [m.fontSize],
   );
+
+  // Keep actual measurements together with the font size they belong to.
+  // Measurements from an older font size are ignored automatically.
+  const [measurement, setMeasurement] = useState(() => ({
+    fontSize: m.fontSize,
+    widths: estimatedWidths,
+  }));
+
+  // Use actual measurements when valid, otherwise use calculated estimates.
+  const measured = useMemo(() => {
+    if (measurement.fontSize !== m.fontSize) {
+      return estimatedWidths;
+    }
+
+    return measurement.widths;
+  }, [measurement, m.fontSize, estimatedWidths]);
 
   const labelWidths = useSharedValue(measured);
 
-  useEffect(() => {
-    const estimates = TABS.map((tab) =>
-      Math.ceil(tab.label.length * m.fontSize * 0.56),
-    );
-
-    setMeasured((previous) => {
-      const unchanged = previous.every(
-        (value, index) => value === estimates[index],
-      );
-
-      return unchanged ? previous : estimates;
-    });
-  }, [m.fontSize]);
-
+  // Synchronize the React measurements with Reanimated's shared value.
   useEffect(() => {
     labelWidths.set(measured);
   }, [measured, labelWidths]);
@@ -311,21 +318,33 @@ const OriginalFloatingTabBar = memo(function OriginalFloatingTabBar({
     );
   }, [activeIndex, reduceMotion, progress]);
 
+  // Text measurement updates happen in onLayout, not inside an effect.
   const onMeasure = useCallback(
     (index) => (event) => {
       const measuredWidth = Math.ceil(event.nativeEvent.layout.width) + 1;
 
-      setMeasured((previous) => {
-        if (previous[index] === measuredWidth) {
+      setMeasurement((previous) => {
+        const baseWidths =
+          previous.fontSize === m.fontSize ? previous.widths : estimatedWidths;
+
+        if (
+          baseWidths[index] === measuredWidth &&
+          previous.fontSize === m.fontSize
+        ) {
           return previous;
         }
 
-        return previous.map((value, i) =>
+        const nextWidths = baseWidths.map((value, i) =>
           i === index ? measuredWidth : value,
         );
+
+        return {
+          fontSize: m.fontSize,
+          widths: nextWidths,
+        };
       });
     },
-    [],
+    [m.fontSize, estimatedWidths],
   );
 
   const highlightStyle = useAnimatedStyle(() => {
@@ -355,7 +374,11 @@ const OriginalFloatingTabBar = memo(function OriginalFloatingTabBar({
 
       navigationFrame.current = requestAnimationFrame(() => {
         navigationFrame.current = null;
-        navigation.navigate({ name: tab.routeName, merge: true });
+
+        navigation.navigate({
+          name: tab.routeName,
+          merge: true,
+        });
       });
     },
     [activeRouteName, navigation, progress, reduceMotion],
@@ -446,7 +469,12 @@ const OriginalFloatingTabBar = memo(function OriginalFloatingTabBar({
             key={tab.key}
             numberOfLines={1}
             onLayout={onMeasure(index)}
-            style={[styles.label, { fontSize: m.fontSize }]}
+            style={[
+              styles.label,
+              {
+                fontSize: m.fontSize,
+              },
+            ]}
           >
             {tab.label}
           </Text>
@@ -477,10 +505,15 @@ export default function ClientTabsLayout() {
           name="appointments/newAppointment"
           options={{ href: null }}
         />
+
         <Tabs.Screen name="programs/[id]" options={{ href: null }} />
+
         <Tabs.Screen name="programs/regPrograms" options={{ href: null }} />
+
         <Tabs.Screen name="resources/books/[id]" options={{ href: null }} />
+
         <Tabs.Screen name="resources/audio/[id]" options={{ href: null }} />
+
         <Tabs.Screen name="resources/audio/player" options={{ href: null }} />
       </Tabs>
 

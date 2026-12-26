@@ -19,10 +19,15 @@ function getInitials(name = "Counselor") {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
   }
-  if (parts.length === 1) return parts[0][0].toUpperCase();
+
+  if (parts.length === 1) {
+    return parts[0][0].toUpperCase();
+  }
+
   return "C";
 }
 
@@ -34,6 +39,7 @@ function getStatusMeta(variant, isMissed = false) {
       textStyle: styles.statusTextCanceled,
     };
   }
+
   if (variant === "completed") {
     return {
       label: "Completed",
@@ -41,6 +47,7 @@ function getStatusMeta(variant, isMissed = false) {
       textStyle: styles.statusTextCompleted,
     };
   }
+
   if (variant === "canceled") {
     return {
       label: "Canceled",
@@ -48,6 +55,7 @@ function getStatusMeta(variant, isMissed = false) {
       textStyle: styles.statusTextCanceled,
     };
   }
+
   return {
     label: "Upcoming",
     badgeStyle: styles.statusBadgeUpcoming,
@@ -56,22 +64,33 @@ function getStatusMeta(variant, isMissed = false) {
 }
 
 function findItemInGroups(groups, appointmentId, fallbackVariant) {
-  if (!groups || !appointmentId) return null;
+  if (!groups || !appointmentId) {
+    return null;
+  }
+
   for (const key of ["upcoming", "completed", "canceled"]) {
     const list = groups[key];
-    if (!Array.isArray(list)) continue;
+
+    if (!Array.isArray(list)) {
+      continue;
+    }
+
     const found = list.find((entry) => entry?.id === appointmentId);
+
     if (found) {
       return fallbackVariant ? { ...found, variant: fallbackVariant } : found;
     }
   }
+
   return null;
 }
 
 export function isUpcomingCallActive(item, liveMap) {
   const ids = [item?.raw?.id, item?.id].filter(Boolean);
 
-  if (!liveMap || ids.length === 0) return false;
+  if (!liveMap || ids.length === 0) {
+    return false;
+  }
 
   let liveEntry = null;
   let found = false;
@@ -94,7 +113,9 @@ export function isUpcomingCallActive(item, liveMap) {
     }
   }
 
-  if (!found) return false;
+  if (!found) {
+    return false;
+  }
 
   if (typeof liveEntry === "boolean") {
     return liveEntry;
@@ -128,6 +149,7 @@ export function AppointmentCardSkeleton() {
             <Skeleton width="58%" height={16} radius={6} />
             <Skeleton width={56} height={18} radius={999} />
           </View>
+
           <Skeleton width="42%" height={13} radius={6} />
           <Skeleton width="72%" height={13} radius={6} />
         </View>
@@ -142,6 +164,7 @@ export function AppointmentCardSkeleton() {
           radius={11}
           style={styles.skeletonHalfBtn}
         />
+
         <Skeleton
           width="48.5%"
           height={38}
@@ -169,39 +192,62 @@ export default function AppointmentCard({
   onViewDetails = () => {},
 }) {
   const [imgError, setImgError] = useState(false);
+
   const [syncedItem, setSyncedItem] = useState(() => {
-    if (propItem) return propItem;
+    if (propItem) {
+      return propItem;
+    }
+
     const cached = getCachedAppointmentSliceSync(
       APPOINTMENT_SCOPES.LIST,
       userId,
       null,
     ).data;
+
     return findItemInGroups(cached, appointmentId, variant);
   });
 
+  // Only subscribe to cached appointment data when the parent does not
+  // provide an appointment object.
+  //
+  // propItem is used directly during rendering. It does not need to be
+  // copied into local state through an effect.
   useEffect(() => {
-    if (propItem) {
-      setSyncedItem(propItem);
-      return;
+    if (propItem || !appointmentId) {
+      return undefined;
     }
-    if (!appointmentId) return;
 
     let active = true;
-    readCachedAppointmentSliceAsync(APPOINTMENT_SCOPES.LIST, userId, null).then(
-      (res) => {
-        if (!active) return;
-        const found = findItemInGroups(res?.data, appointmentId, variant);
-        if (found) setSyncedItem(found);
-      },
-    );
+
+    const updateFromCache = (data) => {
+      if (!active) {
+        return;
+      }
+
+      const found = findItemInGroups(data, appointmentId, variant);
+
+      if (found) {
+        setSyncedItem(found);
+      }
+    };
+
+    readCachedAppointmentSliceAsync(APPOINTMENT_SCOPES.LIST, userId, null)
+      .then((res) => {
+        updateFromCache(res?.data);
+      })
+      .catch((error) => {
+        console.error("Error reading cached appointment:", error);
+      });
 
     const unsubscribe = subscribeAppointmentScope(
       APPOINTMENT_SCOPES.LIST,
       (payload) => {
-        if (!active) return;
+        if (!active) {
+          return;
+        }
+
         if (!userId || !payload?.userId || payload.userId === userId) {
-          const found = findItemInGroups(payload?.data, appointmentId, variant);
-          if (found) setSyncedItem(found);
+          updateFromCache(payload?.data);
         }
       },
     );
@@ -212,6 +258,8 @@ export default function AppointmentCard({
     };
   }, [propItem, appointmentId, userId, variant]);
 
+  // Prefer the latest parent-provided object.
+  // Fall back to the locally synchronized cached object.
   const item = propItem || syncedItem;
 
   if (loading || !item) {
@@ -220,10 +268,14 @@ export default function AppointmentCard({
 
   const activeVariant = item.variant || variant;
   const isMissed = Boolean(item.isMissed);
+
   const counselorMissed =
     activeVariant === "completed" && isMissed && item.missedBy === "counselor";
+
   const isVideo = item.mode === "video" || item.isVirtual === true;
+
   const statusMeta = getStatusMeta(activeVariant, isMissed);
+
   const canOpenInfoOnCardPress =
     (activeVariant === "upcoming" || activeVariant === "completed") &&
     typeof onCardPress === "function";
@@ -244,6 +296,7 @@ export default function AppointmentCard({
         : "call";
 
   const modeLabel = item.modeLabel || (isVideo ? "Video Call" : "Voice Call");
+
   const scheduleLabel =
     item.scheduleLabel ||
     [item.dateLabel, item.timeLabel].filter(Boolean).join(" | ");
@@ -339,6 +392,7 @@ export default function AppointmentCard({
             <Text style={styles.counselorName} numberOfLines={1}>
               {item.counselorName || "Counselor"}
             </Text>
+
             <View style={[styles.statusBadge, statusMeta.badgeStyle]}>
               <Text
                 style={[styles.statusBadgeText, statusMeta.textStyle]}
@@ -355,6 +409,7 @@ export default function AppointmentCard({
               size={13}
               color={PALETTE.mutedText}
             />
+
             <Text style={styles.modeText} numberOfLines={1}>
               {modeLabel}
             </Text>
@@ -398,6 +453,7 @@ export default function AppointmentCard({
               size={14}
               color={PALETTE.mutedText}
             />
+
             <Text
               style={{
                 fontSize: 12,
@@ -408,6 +464,7 @@ export default function AppointmentCard({
               Session info & cancel option
             </Text>
           </View>
+
           <Ionicons
             name="chevron-forward"
             size={14}

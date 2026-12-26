@@ -4,14 +4,26 @@ import { supabase } from "../../libs/supabase";
 
 export default function useProgramSync(userId, onChange) {
   const cb = useRef(onChange);
-  cb.current = onChange;
-
   const appStateRef = useRef(AppState.currentState);
+
+  // Keep the latest callback available to external event handlers.
+  useEffect(() => {
+    cb.current = onChange;
+  }, [onChange]);
 
   useEffect(() => {
     if (!userId) return;
 
+    let active = true;
+
+    const notifyChange = () => {
+      if (active) {
+        cb.current?.({ refreshCards: true });
+      }
+    };
+
     const channelName = `enroll-${userId}-${Date.now()}`;
+
     const ch = supabase
       .channel(channelName)
       .on(
@@ -22,7 +34,7 @@ export default function useProgramSync(userId, onChange) {
           table: "program_participants",
           filter: `client_id=eq.${userId}`,
         },
-        () => cb.current?.({ refreshCards: true }),
+        notifyChange,
       )
       .subscribe();
 
@@ -31,11 +43,12 @@ export default function useProgramSync(userId, onChange) {
       appStateRef.current = nextState;
 
       if (prevState !== "active" && nextState === "active") {
-        cb.current?.({ refreshCards: true });
+        notifyChange();
       }
     });
 
     return () => {
+      active = false;
       sub.remove();
       supabase.removeChannel(ch);
     };

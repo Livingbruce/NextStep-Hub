@@ -66,9 +66,13 @@ function isActiveOrUpcomingProgram(program, nowMs = Date.now()) {
     if (isProgramOver(program, nowMs)) return false;
   } catch {
     const endRef = program.ends_at || program.starts_at;
+
     if (endRef) {
       const endMs = new Date(endRef).getTime();
-      if (!Number.isNaN(endMs) && endMs < nowMs) return false;
+
+      if (!Number.isNaN(endMs) && endMs < nowMs) {
+        return false;
+      }
     }
   }
 
@@ -78,6 +82,11 @@ function isActiveOrUpcomingProgram(program, nowMs = Date.now()) {
 export default function ProgramsScreen() {
   const router = useRouter();
   const { user } = useAuth();
+
+  // Extract the user ID as a primitive value.
+  // This keeps React Compiler's inferred and declared dependencies aligned.
+  const userId = user?.id;
+
   const join = useJoinSession();
   const { session } = useCall();
 
@@ -104,18 +113,22 @@ export default function ProgramsScreen() {
   const hasLoadedEvents = useRef(false);
 
   const normalizedQuery = query.trim().toLowerCase();
+
   const isVerticalLayout =
     selectedCategory !== "All" || normalizedQuery.length > 0;
 
   const fetchMyRegistrations = useCallback(async () => {
-    if (!user?.id) {
+    if (!userId) {
       setEnrolled([]);
       setEnrolledLoading(false);
       return;
     }
 
     try {
-      if (!hasLoadedEnrolled.current) setEnrolledLoading(true);
+      if (!hasLoadedEnrolled.current) {
+        setEnrolledLoading(true);
+      }
+
       setEnrolledError(null);
 
       const { data, error: err } = await supabase
@@ -130,11 +143,12 @@ export default function ProgramsScreen() {
           )
         `,
         )
-        .eq("client_id", user.id);
+        .eq("client_id", userId);
 
       if (err) throw err;
 
       const nowMs = Date.now();
+
       const list = (data || [])
         .map((row) => ({
           id: row.id,
@@ -148,15 +162,19 @@ export default function ProgramsScreen() {
       hasLoadedEnrolled.current = true;
     } catch (e) {
       console.error("Error fetching program participants:", e);
+
       setEnrolledError(e?.message || "Couldn't load your registrations.");
     } finally {
       setEnrolledLoading(false);
     }
-  }, [user?.id]);
+  }, [userId]);
 
   const fetchAvailableEvents = useCallback(async () => {
     try {
-      if (!hasLoadedEvents.current) setEventsLoading(true);
+      if (!hasLoadedEvents.current) {
+        setEventsLoading(true);
+      }
+
       setEventsError(null);
 
       const { data, error: err } = await supabase
@@ -167,6 +185,7 @@ export default function ProgramsScreen() {
       if (err) throw err;
 
       const nowMs = Date.now();
+
       const activeList = (Array.isArray(data) ? data : []).filter((ev) =>
         isActiveOrUpcomingProgram(ev, nowMs),
       );
@@ -175,6 +194,7 @@ export default function ProgramsScreen() {
       hasLoadedEvents.current = true;
     } catch (e) {
       console.error("Error fetching programs for events:", e);
+
       setEventsError(e?.message || "Couldn't load upcoming events.");
     } finally {
       setEventsLoading(false);
@@ -185,6 +205,7 @@ export default function ProgramsScreen() {
     try {
       setLibraryLoading(true);
       setLibraryError(null);
+
       if (!Array.isArray(LIBRARY_ITEMS)) {
         throw new Error("Library catalog unavailable.");
       }
@@ -201,6 +222,7 @@ export default function ProgramsScreen() {
       fetchAvailableEvents(),
       fetchLibraryData(),
     ]);
+
     setRefreshing(false);
   }, [fetchMyRegistrations, fetchAvailableEvents, fetchLibraryData]);
 
@@ -210,7 +232,7 @@ export default function ProgramsScreen() {
     }, [syncAll]),
   );
 
-  useProgramSync(user?.id, fetchMyRegistrations);
+  useProgramSync(userId, fetchMyRegistrations);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -220,6 +242,7 @@ export default function ProgramsScreen() {
   const openRegProgram = useCallback(
     (program) => {
       if (!program?.id) return;
+
       router.push({
         pathname: "programs/regPrograms",
         params: { programId: program.id },
@@ -230,7 +253,8 @@ export default function ProgramsScreen() {
 
   const handleRegister = async (programItem) => {
     if (!programItem?.id) return;
-    if (!user?.id) {
+
+    if (!userId) {
       Alert.alert("Sign in required", "Please sign in to register.");
       return;
     }
@@ -242,12 +266,13 @@ export default function ProgramsScreen() {
 
     try {
       setRegisteringId(programItem.id);
+
       const { error: insertErr } = await supabase
         .from("program_participants")
         .upsert(
           {
             program_id: programItem.id,
-            client_id: user.id,
+            client_id: userId,
             status: "registered",
           },
           { onConflict: "program_id,client_id" },
@@ -256,12 +281,14 @@ export default function ProgramsScreen() {
       if (insertErr) throw insertErr;
 
       await fetchMyRegistrations();
+
       Alert.alert(
         "Registered",
         `You are registered for "${programItem.title}".`,
       );
     } catch (e) {
       console.error("Registration failed:", e);
+
       Alert.alert(
         "Registration failed",
         e?.message || "Could not complete registration.",
@@ -271,8 +298,9 @@ export default function ProgramsScreen() {
     }
   };
 
-  const handleOpenAction = async (program) => {
+  async function handleOpenAction(program) {
     if (!program) return;
+
     const type = program.location_type;
     const details = program.location_details;
 
@@ -292,14 +320,17 @@ export default function ProgramsScreen() {
         );
         return;
       }
+
       const url = /^https?:\/\//i.test(details)
         ? details
         : `https://${details}`;
+
       try {
         await Linking.openURL(url);
       } catch {
         Alert.alert("Unable to open link", "Could not open the meeting link.");
       }
+
       return;
     }
 
@@ -313,7 +344,7 @@ export default function ProgramsScreen() {
         video: type === "in_app_video",
       });
     }
-  };
+  }
 
   const registeredProgramIds = useMemo(
     () => enrolled.map((r) => r.program?.id).filter(Boolean),
@@ -322,22 +353,31 @@ export default function ProgramsScreen() {
 
   const catalogById = useMemo(() => {
     const map = new Map();
+
     catalogEvents.forEach((ev) => {
-      if (ev?.id) map.set(ev.id, ev);
+      if (ev?.id) {
+        map.set(ev.id, ev);
+      }
     });
+
     return map;
   }, [catalogEvents]);
 
   const enrolledById = useMemo(() => {
     const map = new Map();
+
     enrolled.forEach((r) => {
-      if (r.program?.id) map.set(r.program.id, r.program);
+      if (r.program?.id) {
+        map.set(r.program.id, r.program);
+      }
     });
+
     return map;
   }, [enrolled]);
 
   const filteredDemoPrograms = useMemo(() => {
     if (!normalizedQuery) return DEMO_PROGRAMS;
+
     return DEMO_PROGRAMS.filter(
       (item) =>
         item.title.toLowerCase().includes(normalizedQuery) ||
@@ -348,6 +388,7 @@ export default function ProgramsScreen() {
 
   const filteredEvents = useMemo(() => {
     if (!normalizedQuery) return catalogEvents;
+
     return catalogEvents.filter(
       (ev) =>
         (ev.title || "").toLowerCase().includes(normalizedQuery) ||
@@ -375,10 +416,13 @@ export default function ProgramsScreen() {
 
   const showProgramsTab =
     selectedCategory === "All" || selectedCategory === "Programs";
+
   const showEventsTab =
     selectedCategory === "All" || selectedCategory === "Events";
+
   const showRegistrationsTab =
     selectedCategory === "All" || selectedCategory === "Events";
+
   const showLibraryTab =
     selectedCategory === "All" ||
     selectedCategory === "Books & Materials" ||
@@ -439,7 +483,10 @@ export default function ProgramsScreen() {
               haptic
               style={[
                 pg.action,
-                { backgroundColor: "#15803D", alignSelf: "flex-start" },
+                {
+                  backgroundColor: "#15803D",
+                  alignSelf: "flex-start",
+                },
               ]}
               onPress={() =>
                 join({
@@ -453,6 +500,7 @@ export default function ProgramsScreen() {
               }
             >
               <Ionicons name="videocam" size={15} color="#FFFFFF" />
+
               <Text style={pg.actionText}>Resume live session</Text>
             </PressableScale>
           ) : null}
@@ -464,7 +512,12 @@ export default function ProgramsScreen() {
               onRetry={fetchMyRegistrations}
             >
               {enrolledLoading ? (
-                <SkeletonBlock style={{ height: 180, borderRadius: 16 }} />
+                <SkeletonBlock
+                  style={{
+                    height: 180,
+                    borderRadius: 16,
+                  }}
+                />
               ) : enrolledError ? (
                 <SectionErrorCard
                   title="Couldn't sync program enrollments"
@@ -478,6 +531,7 @@ export default function ProgramsScreen() {
                   onSelectProgram={(item) => {
                     const matched =
                       enrolledById.get(item.id) || catalogById.get(item.id);
+
                     if (matched) {
                       openRegProgram(matched);
                     } else {
@@ -532,7 +586,12 @@ export default function ProgramsScreen() {
               onRetry={fetchLibraryData}
             >
               {libraryLoading ? (
-                <SkeletonBlock style={{ height: 180, borderRadius: 16 }} />
+                <SkeletonBlock
+                  style={{
+                    height: 180,
+                    borderRadius: 16,
+                  }}
+                />
               ) : libraryError ? (
                 <SectionErrorCard
                   title="Couldn't load library"

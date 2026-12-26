@@ -5,22 +5,22 @@ export function useKeyboardOffset(active = true) {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   useEffect(() => {
-    if (!active) {
-      setKeyboardHeight(0);
-      return;
-    }
+    if (!active) return;
 
     const showEvent =
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+
     const hideEvent =
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
     const onShow = (e) => {
-      const h = e?.endCoordinates?.height ?? 0;
-      setKeyboardHeight(h > 0 ? h : 0);
+      const height = e?.endCoordinates?.height ?? 0;
+      setKeyboardHeight(height > 0 ? height : 0);
     };
 
-    const onHide = () => setKeyboardHeight(0);
+    const onHide = () => {
+      setKeyboardHeight(0);
+    };
 
     const showSub = Keyboard.addListener(showEvent, onShow);
     const hideSub = Keyboard.addListener(hideEvent, onHide);
@@ -31,5 +31,5 @@ export function useKeyboardOffset(active = true) {
     };
   }, [active]);
 
-  return keyboardHeight;
+  return active ? keyboardHeight : 0;
 }

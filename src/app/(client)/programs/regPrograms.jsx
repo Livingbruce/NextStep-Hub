@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -36,6 +36,7 @@ import { useAuth } from "../../_layout";
 
 function formatAccessMode(locationType) {
   if (!locationType) return "Session mode available";
+
   return locationType
     .replace(/_/g, " ")
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
@@ -68,19 +69,25 @@ export default function RegPrograms() {
   const [isSaved, setIsSaved] = useState(false);
   const [posterModalVisible, setPosterModalVisible] = useState(false);
 
-  const scrollY = useRef(new Animated.Value(0)).current;
+  // Keep Animated.Value in state instead of accessing a ref during render.
+  const [scrollY] = useState(() => new Animated.Value(0));
 
   const isRegistered = Boolean(participant);
   const isFree = !program?.is_paid;
 
   const scheduleOverview = useMemo(() => {
     if (!program) return "";
+
     const slots = getSlots(program);
+
     if (slots.length > 0) {
       const first = slots[0];
+
       return `${fmtDayShort(first.start)} • ${fmtTimeOnly(first.start)} – ${fmtTimeOnly(first.end)}`;
     }
+
     if (!program.starts_at) return "Schedule TBA";
+
     return new Date(program.starts_at).toLocaleString("en-US", {
       weekday: "short",
       day: "numeric",
@@ -92,6 +99,7 @@ export default function RegPrograms() {
 
   const priceLabel = useMemo(() => {
     if (!program) return "";
+
     return program.is_paid
       ? `${program.currency || "KES"} ${program.amount}`
       : "Free";
@@ -99,7 +107,9 @@ export default function RegPrograms() {
 
   const enrollmentSummary = useMemo(() => {
     if (!program) return null;
+
     const baseEnrolled = Number(program.enrolled_count ?? 0);
+
     const capacity =
       program.max_participants != null
         ? Number(program.max_participants)
@@ -110,6 +120,7 @@ export default function RegPrograms() {
     if (capacity == null && baseEnrolled === 0) return null;
 
     const displayedEnrolled = baseEnrolled;
+
     const displayedSpots =
       capacity != null ? Math.max(0, capacity - displayedEnrolled) : null;
 
@@ -154,18 +165,21 @@ export default function RegPrograms() {
 
   const handleShare = useCallback(async () => {
     if (!program) return;
+
     try {
       await Share.share({
         message: `${program.title} — ${scheduleOverview} (${priceLabel})`,
       });
     } catch {
-      // Ignore canceled share sheets
+      // Ignore canceled share sheets.
     }
   }, [program, scheduleOverview, priceLabel]);
 
   const handleOpenVenueOrLink = useCallback(() => {
     const target = program?.location_details;
+
     if (!target || !isRegistered) return;
+
     if (
       program?.location_type === "virtual" ||
       /^https?:\/\//i.test(target.trim())
@@ -173,6 +187,7 @@ export default function RegPrograms() {
       const formatted = /^https?:\/\//i.test(target.trim())
         ? target.trim()
         : `https://${target.trim()}`;
+
       Linking.openURL(formatted).catch(() => {
         Alert.alert("Error", "Unable to open the link on your device.");
       });
@@ -181,8 +196,10 @@ export default function RegPrograms() {
 
   const handleFreeRegistration = useCallback(async () => {
     if (!program?.id || !user?.id || submitting) return;
+
     try {
       setSubmitting(true);
+
       const { data, error } = await supabase
         .from("program_participants")
         .insert([
@@ -204,23 +221,28 @@ export default function RegPrograms() {
             status: "registered",
             mpesa_reference: null,
           });
+
           Alert.alert("Notice", "You are already registered for this program.");
+
           return;
         }
+
         throw error;
       }
 
       await patchParticipant(data);
+
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => {},
       );
     } catch (err) {
       console.error("Registration failed:", err);
+
       Alert.alert("Registration Failed", err.message || "An error occurred.");
     } finally {
       setSubmitting(false);
     }
-  }, [program?.id, user?.id, submitting, patchParticipant]);
+  }, [program, user, submitting, patchParticipant]);
 
   const handlePaystackProgramCheckout = useCallback(async () => {
     if (submitting || !program?.id) return;
@@ -235,6 +257,7 @@ export default function RegPrograms() {
 
       if (userError || !activeUser) {
         const refreshed = await supabase.auth.refreshSession();
+
         activeUser = refreshed.data?.user ?? null;
         userError = refreshed.error ?? null;
       }
@@ -244,6 +267,7 @@ export default function RegPrograms() {
           "Sign in required",
           userError?.message || "Your session expired. Please sign in again.",
         );
+
         return;
       }
 
@@ -257,6 +281,7 @@ export default function RegPrograms() {
           "Session missing",
           "Could not verify your login token. Please sign out and sign in again.",
         );
+
         return;
       }
 
@@ -280,9 +305,11 @@ export default function RegPrograms() {
         if (checkoutError?.context) {
           try {
             const rawText = await checkoutError.context.text();
+
             if (rawText) {
               try {
                 const parsed = JSON.parse(rawText);
+
                 readableError = parsed?.error || parsed?.message || rawText;
               } catch {
                 readableError = rawText;
@@ -297,12 +324,14 @@ export default function RegPrograms() {
       }
 
       const redirectUrl = "nextstephub://payment-return";
+
       await WebBrowser.openAuthSessionAsync(
         checkout.authorization_url,
         redirectUrl,
       );
 
       let confirmedParticipant = null;
+
       for (let attempt = 0; attempt < 8; attempt++) {
         const { data: row, error: pollErr } = await supabase
           .from("program_participants")
@@ -329,10 +358,12 @@ export default function RegPrograms() {
         Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Warning,
         ).catch(() => {});
+
         Alert.alert(
           "Payment not confirmed yet",
           "If you completed M-Pesa payment, pull to refresh in a moment while we confirm your registration.",
         );
+
         return;
       }
 
@@ -352,9 +383,11 @@ export default function RegPrograms() {
       );
     } catch (err) {
       console.error("[Program Checkout Error]:", err);
+
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
         () => {},
       );
+
       Alert.alert(
         "Couldn't start payment",
         err?.message ||
@@ -363,7 +396,7 @@ export default function RegPrograms() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, program?.id, patchParticipant]);
+  }, [submitting, program, patchParticipant]);
 
   const handleRegisterPress = useCallback(() => {
     if (!program || submitting || isRegistered) return;
@@ -377,6 +410,7 @@ export default function RegPrograms() {
           { text: "Register", onPress: handleFreeRegistration },
         ],
       );
+
       return;
     }
 
@@ -415,7 +449,9 @@ export default function RegPrograms() {
           size={48}
           color={PALETTE.danger}
         />
+
         <Text style={styles.errorText}>{programError}</Text>
+
         <TouchableOpacity style={styles.backButton} onPress={refreshProgram}>
           <Text style={styles.backButtonText}>Retry</Text>
         </TouchableOpacity>
@@ -431,7 +467,9 @@ export default function RegPrograms() {
           size={48}
           color={PALETTE.danger}
         />
+
         <Text style={styles.errorText}>Program not found.</Text>
+
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => router.back()}
@@ -448,7 +486,7 @@ export default function RegPrograms() {
 
   return (
     <View style={styles.screen}>
-      {/* Fixed Poster Background Layer - Full Poster, No Cropping */}
+      {/* Fixed Poster Background Layer */}
       <View style={styles.fixedHeroLayer} pointerEvents="box-none">
         {program.poster_url ? (
           <TouchableOpacity
@@ -462,6 +500,7 @@ export default function RegPrograms() {
               style={styles.fixedHeroImage}
               resizeMode="contain"
             />
+
             <Animated.View
               pointerEvents="none"
               style={[styles.fixedHeroDim, { opacity: heroDimOpacity }]}
@@ -474,12 +513,13 @@ export default function RegPrograms() {
               size={48}
               color={PALETTE.accent}
             />
+
             <Text style={styles.placeholderCategory}>{program.category}</Text>
           </View>
         )}
       </View>
 
-      {/* Top Navigation Bar with Warm Fade-In Backdrop */}
+      {/* Top Navigation Bar */}
       <Animated.View
         style={[
           styles.topBar,
@@ -563,10 +603,12 @@ export default function RegPrograms() {
         </View>
       </Animated.View>
 
-      {/* Scrolling Content Sheet Rising Over Fixed Poster */}
+      {/* Scrolling Content */}
       <Animated.ScrollView
         style={styles.scrollView}
-        contentContainerStyle={{ paddingBottom: bottomBarHeight + 24 }}
+        contentContainerStyle={{
+          paddingBottom: bottomBarHeight + 24,
+        }}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={Animated.event(
@@ -588,7 +630,7 @@ export default function RegPrograms() {
 
           <Text style={styles.programTitle}>{program.title}</Text>
 
-          {/* Independent Participant Slice Error Flag */}
+          {/* Participant Slice Error */}
           {participantError && !isRegistered && (
             <View style={styles.sliceErrorBox}>
               <View style={styles.sliceErrorLeft}>
@@ -597,10 +639,12 @@ export default function RegPrograms() {
                   size={18}
                   color={PALETTE.danger}
                 />
+
                 <Text style={styles.sliceErrorText}>
                   Registration status check failed: {participantError}
                 </Text>
               </View>
+
               <TouchableOpacity
                 onPress={refreshParticipant}
                 activeOpacity={0.8}
@@ -610,7 +654,7 @@ export default function RegPrograms() {
             </View>
           )}
 
-          {/* Schedule, Mode & Location/Link with Opaque Masks */}
+          {/* Schedule, Mode and Location */}
           <View style={styles.metaList}>
             <View style={styles.metaRow}>
               <Ionicons
@@ -618,6 +662,7 @@ export default function RegPrograms() {
                 size={17}
                 color={PALETTE.accent}
               />
+
               <Text style={styles.metaText}>{scheduleOverview}</Text>
             </View>
 
@@ -627,6 +672,7 @@ export default function RegPrograms() {
                 size={17}
                 color={PALETTE.accent}
               />
+
               <View style={styles.metaValueWrap}>
                 <Text
                   style={[styles.metaText, { opacity: isRegistered ? 1 : 0 }]}
@@ -634,6 +680,7 @@ export default function RegPrograms() {
                 >
                   {formatAccessMode(program.location_type)}
                 </Text>
+
                 {!isRegistered && (
                   <View style={styles.opaqueMaskCover}>
                     <Text style={styles.opaqueMaskLabel}>
@@ -650,6 +697,7 @@ export default function RegPrograms() {
                 size={17}
                 color={PALETTE.accent}
               />
+
               <View style={styles.metaValueWrap}>
                 <Text
                   onPress={isLinkLocation ? handleOpenVenueOrLink : undefined}
@@ -663,6 +711,7 @@ export default function RegPrograms() {
                   {program.location_details ||
                     "Details provided upon registration"}
                 </Text>
+
                 {!isRegistered && (
                   <View style={styles.opaqueMaskCover}>
                     <Text style={styles.opaqueMaskLabel}>
@@ -674,13 +723,14 @@ export default function RegPrograms() {
             </View>
           </View>
 
-          {/* Enrollment & Spots Count */}
+          {/* Enrollment Summary */}
           {enrollmentSummary && (
             <View style={styles.enrollmentRow}>
               <Text style={styles.enrollmentSummary}>
                 <Text style={styles.enrollmentHighlight}>
                   {enrollmentSummary.displayedEnrolled} Enrolled
                 </Text>
+
                 {enrollmentSummary.displayedSpots != null
                   ? ` • ${enrollmentSummary.displayedSpots} Spots Left`
                   : ""}
@@ -703,6 +753,7 @@ export default function RegPrograms() {
           <Text style={styles.priceCaption}>
             {isFree ? "Access" : "Payment"}
           </Text>
+
           <View style={styles.priceRow}>
             <Text style={styles.priceValue}>{priceLabel}</Text>
           </View>

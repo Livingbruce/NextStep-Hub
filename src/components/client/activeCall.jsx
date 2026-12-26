@@ -41,6 +41,7 @@ function ActiveCallSkeleton() {
           <Skeleton width={76} height={20} radius={999} />
           <Skeleton width={64} height={14} radius={6} />
         </View>
+
         <Skeleton width="84%" height={16} radius={6} />
         <Skeleton width="52%" height={13} radius={6} />
         <Skeleton width="100%" height={36} radius={11} />
@@ -64,9 +65,11 @@ export default function ActiveCall({
     userId,
     [],
   );
+
   const [calls, setCalls] = useState(
     Array.isArray(initialSlice.data) ? initialSlice.data : [],
   );
+
   const [loading, setLoading] = useState(
     Boolean(userId && !Array.isArray(initialSlice.data)),
   );
@@ -84,6 +87,7 @@ export default function ActiveCall({
         userId,
         [],
       );
+
       if (Array.isArray(cached.data)) {
         setCalls(cached.data);
         setLoading(false);
@@ -92,6 +96,7 @@ export default function ActiveCall({
       }
 
       const result = await syncActiveCallsSlice(userId);
+
       if (Array.isArray(result?.data)) {
         setCalls(result.data);
       }
@@ -102,19 +107,31 @@ export default function ActiveCall({
     }
   }, [userId]);
 
+  // Load calls when the modal becomes visible.
+  // Deferring execution prevents synchronous state updates inside the effect.
   useEffect(() => {
-    if (visible) {
+    if (!visible) return undefined;
+
+    const timer = setTimeout(() => {
       loadOngoingCalls();
-    }
+    }, 0);
+
+    return () => {
+      clearTimeout(timer);
+    };
   }, [visible, loadOngoingCalls]);
 
+  // Subscribe to updates from the dashboard synchronization layer.
   useEffect(() => {
-    if (!userId) return;
+    if (!userId) return undefined;
+
     return subscribeDashboardScope(DASHBOARD_SCOPES.ACTIVE_CALL, (payload) => {
       if (payload.userId && payload.userId !== userId) return;
+
       if (Array.isArray(payload.data)) {
         setCalls(payload.data);
       }
+
       setLoading(false);
     });
   }, [userId]);
@@ -148,10 +165,13 @@ export default function ActiveCall({
           Alert.alert("Notice", "The call number is not yet available.");
           return;
         }
+
         const cleanPhone = item.locationDetails.replace(/[^0-9+]/g, "");
+
         Linking.openURL(`tel:${cleanPhone}`).catch(() =>
           Alert.alert("Error", "Could not initiate the call."),
         );
+
         return;
       }
 
@@ -163,9 +183,11 @@ export default function ActiveCall({
       const url = item.locationDetails.startsWith("http")
         ? item.locationDetails
         : `https://${item.locationDetails}`;
+
       Linking.openURL(url).catch(() =>
         Alert.alert("Error", "Could not open the meeting link."),
       );
+
       return;
     }
 
@@ -178,12 +200,16 @@ export default function ActiveCall({
           subtitle: `${item.counselingType} session`,
           video: false,
         });
+
         return;
       }
+
       const cleanPhone = String(item.sessionLink).replace(/[^0-9+]/g, "");
+
       Linking.openURL(`tel:${cleanPhone}`).catch(() =>
         Alert.alert("Error", "Could not initiate the phone call."),
       );
+
       return;
     }
 
@@ -194,6 +220,7 @@ export default function ActiveCall({
       Linking.openURL(String(item.sessionLink).trim()).catch(() =>
         Alert.alert("Error", "Could not open the meeting link."),
       );
+
       return;
     }
 
@@ -230,7 +257,9 @@ export default function ActiveCall({
                 <View style={styles.liveDot} />
                 <Text style={styles.liveBadgeText}>ACTIVE CALLS</Text>
               </View>
+
               <Text style={styles.modalTitle}>Choose a Call to Join</Text>
+
               <Text style={styles.modalSubtitle}>
                 Select the ongoing session or live event you want to enter right
                 now.
@@ -262,6 +291,7 @@ export default function ActiveCall({
             >
               {calls.map((item) => {
                 const isEvent = item.kind === "event";
+
                 return (
                   <View key={item.id} style={styles.callItemCard}>
                     <View style={styles.callItemTop}>
@@ -280,6 +310,7 @@ export default function ActiveCall({
                           size={13}
                           color={isEvent ? PALETTE.support : PALETTE.accent}
                         />
+
                         <Text
                           style={[
                             styles.typePillText,
@@ -314,6 +345,7 @@ export default function ActiveCall({
                           size={13}
                           color={PALETTE.mutedText}
                         />
+
                         <Text style={styles.metaText} numberOfLines={1}>
                           {item.scheduleLabel}
                         </Text>
@@ -330,6 +362,7 @@ export default function ActiveCall({
                         size={15}
                         color={PALETTE.white}
                       />
+
                       <Text style={styles.joinBtnText}>
                         {isEvent ? "Join Event" : "Join Session"}
                       </Text>
@@ -345,7 +378,9 @@ export default function ActiveCall({
                 size={24}
                 color={PALETTE.mutedText}
               />
+
               <Text style={styles.emptyTitle}>No Active Calls Right Now</Text>
+
               <Text style={styles.emptyText}>
                 Your live counselor sessions and registered virtual events will
                 appear here when ready.

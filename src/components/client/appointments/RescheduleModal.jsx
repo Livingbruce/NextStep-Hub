@@ -32,20 +32,19 @@ function useKeyboardOffset(active = true) {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   useEffect(() => {
-    if (!active) {
-      setKeyboardHeight(0);
-      return;
-    }
+    if (!active) return undefined;
 
     const showEvent =
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+
     const hideEvent =
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
 
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      const h = e?.endCoordinates?.height ?? 0;
-      setKeyboardHeight(h > 0 ? h : 0);
+      const height = e?.endCoordinates?.height ?? 0;
+      setKeyboardHeight(height > 0 ? height : 0);
     });
+
     const hideSub = Keyboard.addListener(hideEvent, () => {
       setKeyboardHeight(0);
     });
@@ -56,32 +55,43 @@ function useKeyboardOffset(active = true) {
     };
   }, [active]);
 
-  return keyboardHeight;
+  return active ? keyboardHeight : 0;
 }
 
 function toLocalDateKey(input) {
   if (!input) return "";
+
   if (input instanceof Date && !Number.isNaN(input.getTime())) {
     return toDateStr(input);
   }
+
   const str = String(input).trim();
   const match = /^(\d{4}-\d{2}-\d{2})/.exec(str);
+
   if (match) return match[1];
+
   const parsed = new Date(str);
-  if (!Number.isNaN(parsed.getTime())) return toDateStr(parsed);
+
+  if (!Number.isNaN(parsed.getTime())) {
+    return toDateStr(parsed);
+  }
+
   return "";
 }
 
 function isWeekdayKey(dateStr) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+
   const [y, m, d] = dateStr.split("-").map(Number);
-  const wd = new Date(y, m - 1, d).getDay();
-  return wd !== 0 && wd !== 6;
+  const weekday = new Date(y, m - 1, d).getDay();
+
+  return weekday !== 0 && weekday !== 6;
 }
 
-function normalizeDateOption(d, index) {
-  const key = toLocalDateKey(d) || `day-${index}`;
+function normalizeDateOption(date, index) {
+  const key = toLocalDateKey(date) || `day-${index}`;
   const [y, m, day] = key.split("-").map(Number);
+
   const parsed =
     y && m && day ? new Date(y, m - 1, day, 12, 0, 0) : new Date(NaN);
 
@@ -90,7 +100,10 @@ function normalizeDateOption(d, index) {
     : "Day";
 
   const dayLabel = !Number.isNaN(parsed.getTime())
-    ? parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    ? parsed.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+      })
     : key;
 
   return { key, weekday, dayLabel };
@@ -107,6 +120,7 @@ async function loadBusyWindows(counselorId, dateStr) {
   });
 
   let rows = rpc.data;
+
   if (rpc.error) {
     const { data } = await supabase
       .from("appointments")
@@ -120,34 +134,38 @@ async function loadBusyWindows(counselorId, dateStr) {
       .lt("scheduled_start_time", to.toISOString())
       .gt("scheduled_end_time", from.toISOString());
 
-    rows = (data || []).map((r) => ({
-      start_time: r.scheduled_start_time,
-      end_time: r.scheduled_end_time,
+    rows = (data || []).map((row) => ({
+      start_time: row.scheduled_start_time,
+      end_time: row.scheduled_end_time,
     }));
   }
 
-  return (rows || []).map((r) => ({
-    start: new Date(r.start_time),
-    end: new Date(r.end_time),
+  return (rows || []).map((row) => ({
+    start: new Date(row.start_time),
+    end: new Date(row.end_time),
   }));
 }
 
 function getDurationMinutes(session) {
   const raw = session?.raw || session || {};
+
   if (
     Number.isFinite(Number(raw.duration_minutes)) &&
     Number(raw.duration_minutes) > 0
   ) {
     return Number(raw.duration_minutes);
   }
+
   if (raw.scheduled_start_time && raw.scheduled_end_time) {
     const diffMin = Math.round(
       (new Date(raw.scheduled_end_time).getTime() -
         new Date(raw.scheduled_start_time).getTime()) /
         60000,
     );
+
     if (diffMin > 0) return diffMin;
   }
+
   return 60;
 }
 
@@ -159,24 +177,56 @@ export default function RescheduleModal({
 }) {
   const counselorId =
     session?.raw?.counselor_id || session?.counselorId || null;
+
+  if (!session) return null;
+
+  const modalKey = [
+    session.id,
+    counselorId || "no-counselor",
+    visible ? "open" : "closed",
+  ].join(":");
+
+  return (
+    <RescheduleModalContent
+      key={modalKey}
+      visible={visible}
+      session={session}
+      counselorId={counselorId}
+      onClose={onClose}
+      onRescheduled={onRescheduled}
+    />
+  );
+}
+
+function RescheduleModalContent({
+  visible,
+  session,
+  counselorId,
+  onClose,
+  onRescheduled,
+}) {
   const duration = useMemo(() => getDurationMinutes(session), [session]);
+
   const keyboardOffset = useKeyboardOffset(visible);
 
   const dates = useMemo(() => {
     const todayKey = toDateStr(new Date());
     const rawList = upcomingWeekdays(14);
     const seen = new Set();
-    const out = [];
+    const result = [];
 
     for (let i = 0; i < (Array.isArray(rawList) ? rawList.length : 0); i++) {
-      const opt = normalizeDateOption(rawList[i], i);
-      if (!isWeekdayKey(opt.key)) continue;
-      if (opt.key < todayKey) continue;
-      if (seen.has(opt.key)) continue;
-      seen.add(opt.key);
-      out.push(opt);
+      const option = normalizeDateOption(rawList[i], i);
+
+      if (!isWeekdayKey(option.key)) continue;
+      if (option.key < todayKey) continue;
+      if (seen.has(option.key)) continue;
+
+      seen.add(option.key);
+      result.push(option);
     }
-    return out;
+
+    return result;
   }, []);
 
   const [absentDays, setAbsentDays] = useState([]);
@@ -184,18 +234,15 @@ export default function RescheduleModal({
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [busy, setBusy] = useState([]);
   const [reason, setReason] = useState("");
-  const [loadingMeta, setLoadingMeta] = useState(false);
+  const [loadingMeta, setLoadingMeta] = useState(true);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Pick initial bookable date: check today first (if a slot fits & is free), else next day.
+  // Initialize the counselor's available dates and first bookable date.
   useEffect(() => {
-    if (!visible || !counselorId || dates.length === 0) return;
+    if (!visible || !counselorId || dates.length === 0) return undefined;
 
     let alive = true;
-    setSelectedSlot(null);
-    setReason("");
-    setLoadingMeta(true);
 
     (async () => {
       try {
@@ -206,54 +253,74 @@ export default function RescheduleModal({
           .maybeSingle();
 
         if (!alive) return;
+
         const normalizedAbsent = Array.isArray(data?.absent_days)
           ? data.absent_days.map(toLocalDateKey).filter(Boolean)
           : [];
+
         setAbsentDays(normalizedAbsent);
 
         const now = new Date();
         const todayKey = toDateStr(now);
+
         const candidates = dates.filter(
-          (d) => !normalizedAbsent.includes(d.key),
+          (date) => !normalizedAbsent.includes(date.key),
         );
 
         let chosenDate = candidates[0]?.key || dates[0]?.key || "";
         let chosenBusy = [];
 
-        const todayCandidate = candidates.find((d) => d.key === todayKey);
+        const todayCandidate = candidates.find((date) => date.key === todayKey);
+
         if (todayCandidate) {
           const todayBusy = await loadBusyWindows(counselorId, todayKey);
+
           if (!alive) return;
+
           const todaySlots = buildSlots(todayKey, duration, todayBusy, now);
-          const hasFreeToday = todaySlots.some((s) => s.available);
+
+          const hasFreeToday = todaySlots.some((slot) => slot.available);
 
           if (hasFreeToday) {
             chosenDate = todayKey;
             chosenBusy = todayBusy;
           } else {
-            const nextDay = candidates.find((d) => d.key > todayKey);
+            const nextDay = candidates.find((date) => date.key > todayKey);
+
             if (nextDay) {
               chosenDate = nextDay.key;
+
               chosenBusy = await loadBusyWindows(counselorId, nextDay.key);
+
               if (!alive) return;
             }
           }
         } else if (chosenDate) {
           chosenBusy = await loadBusyWindows(counselorId, chosenDate);
+
           if (!alive) return;
         }
 
-        setSelectedDate(chosenDate);
+        if (!alive) return;
+
+        // These updates happen after asynchronous work, not directly
+        // inside the effect body.
         setBusy(chosenBusy);
-      } catch (err) {
-        console.error("Failed to initialize reschedule dates:", err);
+        setLoadingSlots(true);
+        setSelectedDate(chosenDate);
+      } catch (error) {
+        console.error("Failed to initialize reschedule dates:", error);
+
         if (alive) {
           setAbsentDays([]);
-          setSelectedDate(dates[0]?.key || "");
           setBusy([]);
+          setLoadingSlots(true);
+          setSelectedDate(dates[0]?.key || "");
         }
       } finally {
-        if (alive) setLoadingMeta(false);
+        if (alive) {
+          setLoadingMeta(false);
+        }
       }
     })();
 
@@ -262,24 +329,31 @@ export default function RescheduleModal({
     };
   }, [visible, counselorId, duration, dates]);
 
-  // Reload busy windows whenever the user taps a different date
+  // Reload busy windows whenever the selected date changes.
   useEffect(() => {
-    if (!visible || !counselorId || !selectedDate || loadingMeta) return;
+    if (!visible || !counselorId || !selectedDate || loadingMeta) {
+      return undefined;
+    }
 
     let alive = true;
-    setLoadingSlots(true);
-    setSelectedSlot(null);
 
     loadBusyWindows(counselorId, selectedDate)
       .then((rows) => {
-        if (alive) setBusy(rows);
+        if (alive) {
+          setBusy(rows);
+        }
       })
-      .catch((err) => {
-        console.error("Failed to load counselor availability:", err);
-        if (alive) setBusy([]);
+      .catch((error) => {
+        console.error("Failed to load counselor availability:", error);
+
+        if (alive) {
+          setBusy([]);
+        }
       })
       .finally(() => {
-        if (alive) setLoadingSlots(false);
+        if (alive) {
+          setLoadingSlots(false);
+        }
       });
 
     return () => {
@@ -293,13 +367,22 @@ export default function RescheduleModal({
 
   const slots = useMemo(() => {
     if (!selectedDate || isAbsentDay) return [];
+
     return buildSlots(selectedDate, duration, busy, new Date());
   }, [selectedDate, isAbsentDay, duration, busy]);
 
-  if (!session) return null;
+  const handleDateSelect = (dateKey) => {
+    if (dateKey === selectedDate || submitting) return;
+
+    // Reset selection and loading state in the user event handler.
+    setSelectedSlot(null);
+    setLoadingSlots(true);
+    setSelectedDate(dateKey);
+  };
 
   const handleConfirm = async () => {
     if (submitting) return;
+
     if (!counselorId) {
       Alert.alert(
         "Unavailable",
@@ -307,17 +390,20 @@ export default function RescheduleModal({
       );
       return;
     }
+
     if (!selectedDate || selectedSlot == null) {
       Alert.alert("Pick a slot", "Please select a date and time slot.");
       return;
     }
 
     setSubmitting(true);
+
     try {
       const {
         data: { user },
         error: authError,
       } = await supabase.auth.getUser();
+
       if (authError || !user) {
         Alert.alert("Sign in required", "Please sign in to reschedule.");
         return;
@@ -326,15 +412,22 @@ export default function RescheduleModal({
       const start = atMinutes(selectedDate, selectedSlot);
       const end = addMinutes(start, duration);
 
+      // Recheck availability immediately before updating the appointment.
       const latestBusy = await loadBusyWindows(counselorId, selectedDate);
-      const conflict = latestBusy.some((w) => start < w.end && end > w.start);
+
+      const conflict = latestBusy.some(
+        (window) => start < window.end && end > window.start,
+      );
+
       if (conflict) {
         setBusy(latestBusy);
         setSelectedSlot(null);
+
         Alert.alert(
           "Time just taken",
           "That slot was just booked. Please pick another time.",
         );
+
         return;
       }
 
@@ -356,6 +449,7 @@ export default function RescheduleModal({
           "Reschedule failed",
           error.message || "Could not update appointment.",
         );
+
         return;
       }
 
@@ -364,6 +458,7 @@ export default function RescheduleModal({
         scheduled_start_time: start.toISOString(),
         scheduled_end_time: end.toISOString(),
       });
+
       onClose();
     } finally {
       setSubmitting(false);
@@ -397,6 +492,7 @@ export default function RescheduleModal({
 
           <View style={baseModalStyles.sheetHeader}>
             <Text style={baseModalStyles.sheetTitle}>Reschedule Session</Text>
+
             <TouchableOpacity
               style={baseModalStyles.closeBtn}
               onPress={onClose}
@@ -429,19 +525,21 @@ export default function RescheduleModal({
             ) : (
               <>
                 <Text style={styles.sectionLabel}>Available Dates</Text>
+
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.datesRow}
                 >
-                  {dates.map((d) => {
-                    const active = selectedDate === d.key;
-                    const absent = absentDays.includes(d.key);
+                  {dates.map((date) => {
+                    const active = selectedDate === date.key;
+                    const absent = absentDays.includes(date.key);
+
                     return (
                       <TouchableOpacity
-                        key={d.key}
+                        key={date.key}
                         disabled={absent || submitting}
-                        onPress={() => setSelectedDate(d.key)}
+                        onPress={() => handleDateSelect(date.key)}
                         style={[
                           styles.dateChip,
                           active && styles.dateChipActive,
@@ -455,12 +553,13 @@ export default function RescheduleModal({
                             active && styles.textActive,
                           ]}
                         >
-                          {d.weekday}
+                          {date.weekday}
                         </Text>
+
                         <Text
                           style={[styles.dateDay, active && styles.textActive]}
                         >
-                          {d.dayLabel}
+                          {date.dayLabel}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -468,6 +567,7 @@ export default function RescheduleModal({
                 </ScrollView>
 
                 <Text style={styles.sectionLabel}>Available Time Slots</Text>
+
                 {loadingSlots ? (
                   <ActivityIndicator
                     color={PALETTE.accent}
@@ -486,6 +586,7 @@ export default function RescheduleModal({
                     {slots.map((slot) => {
                       const isSelected = selectedSlot === slot.start;
                       const isDisabled = !slot.available || submitting;
+
                       return (
                         <TouchableOpacity
                           key={slot.start}
@@ -515,6 +616,7 @@ export default function RescheduleModal({
 
                 <View style={styles.fieldGroup}>
                   <Text style={styles.sectionLabel}>Reason (optional)</Text>
+
                   <TextInput
                     style={styles.reasonInput}
                     value={reason}
@@ -533,7 +635,9 @@ export default function RescheduleModal({
             <TouchableOpacity
               style={[
                 baseModalStyles.primaryBtn,
-                (submitting || selectedSlot == null) && { opacity: 0.65 },
+                (submitting || selectedSlot == null) && {
+                  opacity: 0.65,
+                },
               ]}
               disabled={submitting || selectedSlot == null}
               onPress={handleConfirm}

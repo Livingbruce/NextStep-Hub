@@ -12,7 +12,7 @@ import {
 import Animated, { FadeIn, FadeInDown, ZoomIn } from "react-native-reanimated";
 import { b, MAUVE } from "../../../styles/(client)/appointments/booking";
 import PressableScale from "../appointments/PressableScale";
-import { addMinutes, atMinutes, fmtTime, MODES, toDateStr } from "./slots";
+import { atMinutes, fmtTime, MODES, toDateStr } from "./slots";
 
 export const COUNSELING_TYPES = [
   {
@@ -106,11 +106,13 @@ export function OptionCard({
           />
         </View>
       )}
+
       <View style={b.optionText}>
         <Text style={b.optionTitle}>{title}</Text>
         {!!subtitle && <Text style={b.optionSub}>{subtitle}</Text>}
         {children}
       </View>
+
       {right}
       <Tick on={selected} square={square} />
     </PressableScale>
@@ -132,6 +134,7 @@ function Chip({ label, on, onPress }) {
 
 function Field({ error, style, ...props }) {
   const [focus, setFocus] = useState(false);
+
   return (
     <View>
       <TextInput
@@ -178,6 +181,7 @@ export function ReasonsStep({ form, update }) {
         ? form.reasons.filter((x) => x !== r)
         : [...form.reasons, r],
     });
+
   return (
     <View>
       <View style={b.chips}>
@@ -190,6 +194,7 @@ export function ReasonsStep({ form, update }) {
           />
         ))}
       </View>
+
       {form.reasons.includes("Other") && (
         <Animated.View
           entering={FadeInDown.duration(250)}
@@ -213,6 +218,7 @@ export function GoalsStep({ form, update }) {
   return (
     <View>
       <Text style={b.groupLabel}>What do you hope to achieve?</Text>
+
       <Field
         multiline
         style={b.textArea}
@@ -220,16 +226,20 @@ export function GoalsStep({ form, update }) {
         value={form.goals}
         onChangeText={(goals) => update({ goals })}
       />
+
       <View style={b.gap} />
+
       <Text style={b.groupLabel}>
         Have you had counseling or therapy before?
       </Text>
+
       <View style={b.chips}>
         <Chip
           label="Yes"
           on={form.therapy === true}
           onPress={() => update({ therapy: true })}
         />
+
         <Chip
           label="No"
           on={form.therapy === false}
@@ -253,7 +263,7 @@ export function SessionStep({ form, update, phoneError }) {
     } else if (isGroup && form.duration !== 120 && form.duration !== 180) {
       update({ duration: 120 });
     }
-  }, [form.type]);
+  }, [form.type, form.duration, isOneHour, isFamilyOrCouple, isGroup, update]);
 
   const availableDurations = isOneHour
     ? [{ min: 60, caption: "1 Hour" }]
@@ -267,9 +277,11 @@ export function SessionStep({ form, update, phoneError }) {
   return (
     <View>
       <Text style={b.groupLabel}>Session length</Text>
+
       <View style={b.tiles}>
         {availableDurations.map((d) => {
           const on = form.duration === d.min;
+
           return (
             <PressableScale
               key={d.min}
@@ -290,7 +302,9 @@ export function SessionStep({ form, update, phoneError }) {
       </View>
 
       <View style={b.gap} />
+
       <Text style={b.groupLabel}>How should we meet?</Text>
+
       <View style={b.stack}>
         {MODES.map((m) => (
           <OptionCard
@@ -310,6 +324,7 @@ export function SessionStep({ form, update, phoneError }) {
           style={{ marginTop: 16 }}
         >
           <Text style={b.groupLabel}>Number your counselor should call</Text>
+
           <Field
             keyboardType="phone-pad"
             placeholder="07XX XXX XXX"
@@ -320,6 +335,7 @@ export function SessionStep({ form, update, phoneError }) {
             }
             error={phoneError}
           />
+
           {!phoneError && (
             <Text style={b.hint}>
               Keep your phone nearby and on at your session time.
@@ -332,7 +348,7 @@ export function SessionStep({ form, update, phoneError }) {
 }
 
 export function CounselorStep({ counselors, fetching, form, update }) {
-  if (fetching)
+  if (fetching) {
     return (
       <ActivityIndicator
         size="large"
@@ -340,6 +356,8 @@ export function CounselorStep({ counselors, fetching, form, update }) {
         style={{ marginVertical: 30 }}
       />
     );
+  }
+
   if (!counselors.length) {
     return (
       <Text style={b.hint}>
@@ -347,14 +365,17 @@ export function CounselorStep({ counselors, fetching, form, update }) {
       </Text>
     );
   }
+
   return (
     <View style={b.stack}>
       {counselors.map((c) => {
         const name =
           `Counselor ${c.first_name || ""} ${c.surname || ""}`.trim();
+
         const specs = c.specializations?.length
           ? c.specializations.join(" • ")
           : "General counseling";
+
         return (
           <OptionCard
             key={c.id}
@@ -380,6 +401,7 @@ export function CounselorStep({ counselors, fetching, form, update }) {
                 {c.years_of_experience === 1 ? "year" : "years"} of experience
               </Text>
             )}
+
             {!!c.about && (
               <Text style={[b.optionSub, { marginTop: 4 }]} numberOfLines={2}>
                 {c.about}
@@ -409,6 +431,7 @@ export function TimeStep({
   return (
     <View>
       <Text style={b.groupLabel}>Pick a day</Text>
+
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -418,6 +441,7 @@ export function TimeStep({
           const str = toDateStr(d);
           const off = absentDays.includes(str);
           const on = form.dateStr === str;
+
           return (
             <PressableScale
               key={str}
@@ -431,7 +455,9 @@ export function TimeStep({
               <Text style={[b.dateDow, on && b.dateTextOn]}>
                 {d.toLocaleDateString("en-US", { weekday: "short" })}
               </Text>
+
               <Text style={[b.dateNum, on && b.dateTextOn]}>{d.getDate()}</Text>
+
               <Text style={[b.dateMon, on && b.dateTextOn]}>
                 {d.toLocaleDateString("en-US", { month: "short" })}
               </Text>
@@ -441,7 +467,9 @@ export function TimeStep({
       </ScrollView>
 
       <View style={b.gap} />
+
       <Text style={b.groupLabel}>Pick a start time</Text>
+
       {!form.dateStr ? (
         <Text style={b.hint}>Choose a day to see open times.</Text>
       ) : loadingSlots ? (
@@ -458,6 +486,7 @@ export function TimeStep({
         >
           {slots.map((s) => {
             const on = form.slot === s.start;
+
             return (
               <PressableScale
                 key={s.start}
@@ -505,7 +534,7 @@ export function ReviewStep({
     form.dateStr && form.slot != null
       ? atMinutes(form.dateStr, form.slot)
       : null;
-  const end = start ? addMinutes(start, form.duration) : null;
+
   const rows = [
     ["Counseling", `${form.type} session`],
     [
@@ -569,6 +598,7 @@ export function ReviewStep({
         onPress={() => update({ agreed: !form.agreed })}
       >
         <Tick on={form.agreed} square />
+
         <Text style={b.termsText}>
           I agree to the{" "}
           <Text style={b.link} onPress={onOpenTerms}>
@@ -583,6 +613,7 @@ export function ReviewStep({
 
 export function DoneStep({ form, onFinish }) {
   const phone = form.mode === "phone";
+
   return (
     <View style={b.done}>
       <Animated.View
@@ -591,14 +622,17 @@ export function DoneStep({ form, onFinish }) {
       >
         <Ionicons name="checkmark" size={52} color="#16A34A" />
       </Animated.View>
+
       <Animated.Text entering={FadeInDown.delay(200)} style={b.doneTitle}>
-        You're booked
+        You&apos;re booked
       </Animated.Text>
+
       <Animated.Text entering={FadeInDown.delay(280)} style={b.doneText}>
         {phone
           ? `Your counselor will call you on ${form.callPhone.trim()} at your session time.`
           : "Your counselor will add the meeting link before your session. You'll get a notification when it's ready."}
       </Animated.Text>
+
       <Animated.View entering={FadeInDown.delay(360)} style={{ width: "100%" }}>
         <PressableScale
           haptic

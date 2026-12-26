@@ -180,7 +180,7 @@ export default function ProgramStage() {
       {!canPublish && status !== "idle" && (
         <View style={[s.hint, { bottom: 180 }]} pointerEvents="none">
           <Text style={s.hintText}>
-            You're viewing. The host can invite you to speak.
+            You`&apos;`re viewing. The host can invite you to speak.
           </Text>
         </View>
       )}

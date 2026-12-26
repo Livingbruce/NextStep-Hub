@@ -14,12 +14,14 @@ function extractSlice(snapshot, slice) {
       error: snapshot.errors?.moderators || null,
     };
   }
+
   if (slice === "participant") {
     return {
       data: snapshot.participant || null,
       error: snapshot.errors?.participant || null,
     };
   }
+
   return {
     data: snapshot.program || null,
     error: snapshot.errors?.program || null,
@@ -34,7 +36,11 @@ export default function useRegProgramSlice(
   const [state, setState] = useState(() => {
     const initial = getRegSnapshot(programId, userId);
     const extracted = extractSlice(initial, slice);
+
     return {
+      programId,
+      userId,
+      slice,
       data: extracted.data,
       error: extracted.error,
       loading: initial.loading && !extracted.data,
@@ -42,29 +48,41 @@ export default function useRegProgramSlice(
     };
   });
 
+  const stateMatchesCurrent =
+    state.programId === programId &&
+    state.userId === userId &&
+    state.slice === slice;
+
   useEffect(() => {
-    if (!programId) {
-      setState((prev) => ({ ...prev, loading: false }));
-      return;
-    }
+    if (!programId) return;
 
     let active = true;
 
     const applySnapshot = (snap) => {
       if (!active) return;
+
       const extracted = extractSlice(snap, slice);
+
       setState((prev) => {
-        const sameData = prev.data === extracted.data;
-        const sameError = prev.error === extracted.error;
+        const sameContext =
+          prev.programId === programId &&
+          prev.userId === userId &&
+          prev.slice === slice;
+
+        const sameData = sameContext && prev.data === extracted.data;
+        const sameError = sameContext && prev.error === extracted.error;
         const nextLoading = snap.loading && !extracted.data;
-        const sameLoading = prev.loading === nextLoading;
-        const sameUpdated = prev.updatedAt === snap.updatedAt;
+        const sameLoading = sameContext && prev.loading === nextLoading;
+        const sameUpdated = sameContext && prev.updatedAt === snap.updatedAt;
 
         if (sameData && sameError && sameLoading && sameUpdated) {
           return prev;
         }
 
         return {
+          programId,
+          userId,
+          slice,
           data: extracted.data,
           error: extracted.error,
           loading: nextLoading,
@@ -75,11 +93,23 @@ export default function useRegProgramSlice(
 
     const unsub = subscribeRegProgramStore(programId, userId, applySnapshot);
 
-    (async () => {
-      const hydrated = await hydrateRegSnapshot(programId, userId);
-      applySnapshot(hydrated);
-      await syncRegProgramFromServer(programId, userId);
-    })();
+    const initialize = async () => {
+      try {
+        const hydrated = await hydrateRegSnapshot(programId, userId);
+
+        if (!active) return;
+
+        applySnapshot(hydrated);
+
+        await syncRegProgramFromServer(programId, userId);
+      } catch (error) {
+        if (active) {
+          console.error("Registration program sync failed:", error);
+        }
+      }
+    };
+
+    initialize();
 
     return () => {
       active = false;
@@ -89,13 +119,20 @@ export default function useRegProgramSlice(
 
   const refresh = useCallback(async () => {
     if (!programId) return null;
-    setState((prev) => ({ ...prev, loading: !prev.data, error: null }));
+
+    setState((prev) => ({
+      ...prev,
+      loading: !prev.data,
+      error: null,
+    }));
+
     return syncRegProgramFromServer(programId, userId);
   }, [programId, userId]);
 
   const patchSlice = useCallback(
     async (value) => {
       if (!programId) return null;
+
       return patchRegProgramStore(programId, userId, {
         [slice]: value,
         errors: { [slice]: null },
@@ -104,11 +141,25 @@ export default function useRegProgramSlice(
     [programId, userId, slice],
   );
 
+  const currentState = stateMatchesCurrent
+    ? state
+    : (() => {
+        const snapshot = getRegSnapshot(programId, userId);
+        const extracted = extractSlice(snapshot, slice);
+
+        return {
+          data: extracted.data,
+          error: extracted.error,
+          loading: !!programId && snapshot.loading && !extracted.data,
+          updatedAt: snapshot.updatedAt,
+        };
+      })();
+
   return {
-    data: state.data,
-    error: state.error,
-    loading: state.loading,
-    updatedAt: state.updatedAt,
+    data: currentState.data,
+    error: currentState.error,
+    loading: currentState.loading,
+    updatedAt: currentState.updatedAt,
     refresh,
     patchSlice,
   };

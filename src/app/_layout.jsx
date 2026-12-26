@@ -27,7 +27,7 @@ import CallModal from "../components/call/CallModal";
 import MiniCallBar from "../components/call/MiniCallBar";
 import Preloader from "../components/preLoader";
 
-import notifee from "@notifee/react-native";
+import notifee from "react-native-notify-kit";
 import { CallProvider } from "../context/CallContext";
 import { IncomingCallProvider } from "../context/IncomingCallContext";
 import { NotificationsProvider } from "../context/NotificationsContext";
@@ -188,7 +188,6 @@ function getRoleRoute(role) {
 function RootLayoutShell() {
   const [user, setUser] = useState(null);
   const [isSessionRestored, setIsSessionRestored] = useState(false);
-  const [isAppReady, setIsAppReady] = useState(false);
   const [isStartupDone, setIsStartupDone] = useState(false);
 
   const segments = useSegments();
@@ -201,6 +200,30 @@ function RootLayoutShell() {
 
   const isResourcesHub =
     segments[0] === "(client)" && segments[1] === "programs";
+
+  const currentGroup = segments[0];
+  const currentScreen = segments[1];
+  const role = String(user?.role || "").toLowerCase();
+
+  /**
+   * App readiness is derived from the current authentication
+   * and navigation state instead of being updated inside an effect.
+   */
+  const isAppReady =
+    isSessionRestored &&
+    Boolean(navigationState?.key) &&
+    (!user
+      ? currentGroup === "(auth)" && AUTH_ENTRY_SCREENS.includes(currentScreen)
+      : role === "client"
+        ? currentGroup === "(client)"
+        : typeof user.approved === "boolean" &&
+          typeof user.suspended === "boolean" &&
+          (user.suspended
+            ? currentScreen === "suspendedScreen"
+            : user.approved
+              ? getRoleRoute(role) !== "/(auth)/landing" &&
+                currentGroup === getRoleRoute(role).replace("/", "")
+              : currentScreen === "pendingApproval"));
 
   useEffect(() => {
     mountedRef.current = true;
@@ -343,13 +366,15 @@ function RootLayoutShell() {
             return;
           }
 
-          const nextUser = {
-            ...user,
-            ...updated,
-            role: String(updated.role || user.role).toLowerCase(),
-          };
+          setUser((currentUser) => {
+            if (!currentUser) return currentUser;
 
-          setUser(nextUser);
+            return {
+              ...currentUser,
+              ...updated,
+              role: String(updated.role || currentUser.role).toLowerCase(),
+            };
+          });
         },
       )
       .subscribe((status, error) => {
@@ -369,9 +394,6 @@ function RootLayoutShell() {
   useEffect(() => {
     if (!isSessionRestored || !navigationState?.key) return;
 
-    const currentGroup = segments[0];
-    const currentScreen = segments[1];
-
     if (!user) {
       const isAllowedAuthScreen =
         currentGroup === "(auth)" && AUTH_ENTRY_SCREENS.includes(currentScreen);
@@ -381,11 +403,8 @@ function RootLayoutShell() {
         return;
       }
 
-      setIsAppReady(true);
       return;
     }
-
-    const role = String(user.role || "").toLowerCase();
 
     if (role === "client") {
       if (currentGroup !== "(client)") {
@@ -393,7 +412,6 @@ function RootLayoutShell() {
         return;
       }
 
-      setIsAppReady(true);
       return;
     }
 
@@ -411,7 +429,6 @@ function RootLayoutShell() {
         return;
       }
 
-      setIsAppReady(true);
       return;
     }
 
@@ -421,7 +438,6 @@ function RootLayoutShell() {
         return;
       }
 
-      setIsAppReady(true);
       return;
     }
 
@@ -438,10 +454,19 @@ function RootLayoutShell() {
       router.replace(target);
       return;
     }
+  }, [
+    user,
+    role,
+    currentGroup,
+    currentScreen,
+    isSessionRestored,
+    navigationState?.key,
+    router,
+  ]);
 
-    setIsAppReady(true);
-  }, [user, segments, isSessionRestored, navigationState?.key, router]);
-
+  /**
+   * 5. Login.
+   */
   const login = useCallback(async (email, role, profile = null) => {
     if (!profile?.id) {
       throw new Error("Your account profile could not be loaded.");
@@ -492,6 +517,7 @@ function RootLayoutShell() {
           );
         }
       }
+
       try {
         await notifee.cancelAllNotifications();
       } catch (error) {

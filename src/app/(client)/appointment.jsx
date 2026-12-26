@@ -51,16 +51,23 @@ export default function AppointmentScreen() {
       getCachedAppointmentSliceSync(APPOINTMENT_SCOPES.LIST, null, EMPTY_GROUPS)
         .data,
   );
+
   const [selectedSession, setSelectedSession] = useState(null);
   const [reviewSession, setReviewSession] = useState(null);
   const [rescheduleSession, setRescheduleSession] = useState(null);
   const [cancelSession, setCancelSession] = useState(null);
+
   const [reviewsByAppointmentId, setReviewsByAppointmentId] = useState({});
   const [submittingReview, setSubmittingReview] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState("upcoming");
+
   const hasLoaded = useRef(false);
+
+  // React state controls loading UI and causes the necessary re-render.
+  const [hasLoadedState, setHasLoadedState] = useState(false);
 
   const joinInApp = useJoinSession();
   const { liveMap } = useIncomingCall();
@@ -69,7 +76,9 @@ export default function AppointmentScreen() {
     if (!uid || !Array.isArray(completedList) || completedList.length === 0) {
       return;
     }
+
     const ids = completedList.map((apt) => apt?.id).filter(Boolean);
+
     if (ids.length === 0) return;
 
     const { data, error } = await supabase
@@ -83,11 +92,13 @@ export default function AppointmentScreen() {
 
     setReviewsByAppointmentId((prev) => {
       const next = { ...prev };
+
       for (const row of data) {
         if (row?.appointment_id) {
           next[row.appointment_id] = row;
         }
       }
+
       return next;
     });
   }, []);
@@ -100,6 +111,7 @@ export default function AppointmentScreen() {
 
     (async () => {
       const auth = await verifyAppointmentsAuth();
+
       if (!active) return;
 
       if (auth.userId) {
@@ -110,8 +122,10 @@ export default function AppointmentScreen() {
           auth.userId,
           EMPTY_GROUPS,
         );
+
         if (active && cached?.data) {
           setGrouped(cached.data);
+
           loadClientReviews(auth.userId, cached.data.completed || []);
         }
 
@@ -119,9 +133,12 @@ export default function AppointmentScreen() {
           APPOINTMENT_SCOPES.LIST,
           (payload) => {
             if (!active) return;
+
             if (!payload?.userId || payload.userId === auth.userId) {
               const nextData = payload?.data || EMPTY_GROUPS;
+
               setGrouped(nextData);
+
               loadClientReviews(auth.userId, nextData.completed || []);
             }
           },
@@ -131,6 +148,7 @@ export default function AppointmentScreen() {
           APPOINTMENT_SCOPES.MODAL,
           (payload) => {
             if (!active) return;
+
             if (!payload?.userId || payload.userId === auth.userId) {
               setSelectedSession(payload?.data || null);
             }
@@ -139,7 +157,9 @@ export default function AppointmentScreen() {
 
         detachLive = attachAppointmentsLiveSync(auth.userId);
       }
-    })();
+    })().catch((error) => {
+      console.error("Appointment initialization failed:", error);
+    });
 
     return () => {
       active = false;
@@ -152,23 +172,35 @@ export default function AppointmentScreen() {
   const runSync = useCallback(
     async ({ showSpinner = false } = {}) => {
       try {
-        if (showSpinner && !hasLoaded.current) setLoading(true);
+        if (showSpinner && !hasLoaded.current) {
+          setLoading(true);
+        }
+
         const res = await syncAppointmentsData({
           preferredUserId: userId,
           liveMap,
         });
+
         const resolvedUid = res?.userId || userId;
+
         if (res?.userId) {
           setUserId(res.userId);
         }
+
         const nextGroups = res?.results?.[APPOINTMENT_SCOPES.LIST]?.data;
+
         if (nextGroups) {
           setGrouped(nextGroups);
+
           await loadClientReviews(resolvedUid, nextGroups.completed || []);
         }
+
+        // Update both the internal flag and the UI state.
         hasLoaded.current = true;
+        setHasLoadedState(true);
       } catch (err) {
         console.error("Error syncing appointments:", err);
+
         Alert.alert("Couldn't load appointments", "Pull down to try again.");
       } finally {
         setLoading(false);
@@ -180,19 +212,25 @@ export default function AppointmentScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      runSync({ showSpinner: !hasLoaded.current });
+      runSync({
+        showSpinner: !hasLoaded.current,
+      });
     }, [runSync]),
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    runSync({ showSpinner: false });
+
+    runSync({
+      showSpinner: false,
+    });
   }, [runSync]);
 
   const items = useMemo(() => grouped?.[activeTab] || [], [grouped, activeTab]);
 
   const openSessionModal = async (session) => {
     setSelectedSession(session);
+
     if (userId) {
       await syncSelectedSessionSlice(userId, session);
     }
@@ -200,6 +238,7 @@ export default function AppointmentScreen() {
 
   const closeSessionModal = async () => {
     setSelectedSession(null);
+
     if (userId) {
       await syncSelectedSessionSlice(userId, null);
     }
@@ -223,10 +262,12 @@ export default function AppointmentScreen() {
         "Call Not Started",
         "The counselor has not started this session yet. You can join once the counselor starts the call.",
       );
+
       return;
     }
 
     const apt = item.raw || item;
+
     joinInApp({
       appointmentId: apt.id,
       role: "client",
@@ -243,7 +284,9 @@ export default function AppointmentScreen() {
   const handleBookAgain = (item) => {
     router.push({
       pathname: "/appointments/newAppointments",
-      params: { counselorId: item.raw?.counselor_id },
+      params: {
+        counselorId: item.raw?.counselor_id,
+      },
     });
   };
 
@@ -253,7 +296,9 @@ export default function AppointmentScreen() {
     const {
       data: { user },
     } = await supabase.auth.getUser();
+
     const uid = user?.id || userId;
+
     if (!uid || !item?.id) return;
 
     const { data } = await supabase
@@ -274,16 +319,20 @@ export default function AppointmentScreen() {
 
   const handleSubmitReview = async ({ rating, feedback_text }) => {
     if (!reviewSession) return;
+
     if (reviewsByAppointmentId[reviewSession.id]) return;
 
     setSubmittingReview(true);
+
     try {
       const {
         data: { user },
         error: authError,
       } = await supabase.auth.getUser();
+
       if (authError || !user) {
         Alert.alert("Sign in required", "Please sign in to submit a review.");
+
         return;
       }
 
@@ -312,9 +361,12 @@ export default function AppointmentScreen() {
             ...prev,
             [reviewSession.id]: payload,
           }));
+
           return;
         }
+
         Alert.alert("Error", error.message || "Could not submit review.");
+
         return;
       }
 
@@ -322,7 +374,10 @@ export default function AppointmentScreen() {
         ...prev,
         [reviewSession.id]: data || payload,
       }));
-      runSync({ showSpinner: false });
+
+      runSync({
+        showSpinner: false,
+      });
     } finally {
       setSubmittingReview(false);
     }
@@ -331,7 +386,9 @@ export default function AppointmentScreen() {
   const handleRebook = (item) => {
     router.push({
       pathname: "/appointments/newAppointments",
-      params: { counselorId: item.raw?.counselor_id },
+      params: {
+        counselorId: item.raw?.counselor_id,
+      },
     });
   };
 
@@ -366,6 +423,7 @@ export default function AppointmentScreen() {
             size={19}
             color={PALETTE.support}
           />
+
           <View style={styles.alertDot} />
         </TouchableOpacity>
       </View>
@@ -388,10 +446,10 @@ export default function AppointmentScreen() {
             userId={userId}
             activeTab={activeTab}
             onChange={setActiveTab}
-            loading={loading && !hasLoaded.current}
+            loading={loading && !hasLoadedState}
           />
 
-          {loading && !hasLoaded.current ? (
+          {loading && !hasLoadedState ? (
             <View style={styles.listStack}>
               <AppointmentCardSkeleton />
               <AppointmentCardSkeleton />
@@ -423,11 +481,14 @@ export default function AppointmentScreen() {
                 size={26}
                 color={PALETTE.mutedText}
               />
+
               <Text style={styles.emptyTitle}>No {activeTab} appointments</Text>
+
               <Text style={styles.emptySubtitle}>
                 Appointments in this tab will show up here as soon as they are
                 available.
               </Text>
+
               <TouchableOpacity
                 style={styles.emptyActionBtn}
                 onPress={handleBookNewAppointment}
@@ -452,6 +513,7 @@ export default function AppointmentScreen() {
         onClose={closeSessionModal}
         onPrimaryPress={async (session) => {
           await closeSessionModal();
+
           if (session.variant === "completed") {
             handleLeaveReview(session);
           } else if (session.variant === "canceled") {
@@ -462,6 +524,7 @@ export default function AppointmentScreen() {
         }}
         onSecondaryPress={async (session) => {
           await closeSessionModal();
+
           if (session.variant === "upcoming") {
             setCancelSession(session);
           } else {
@@ -489,7 +552,10 @@ export default function AppointmentScreen() {
         onClose={() => setRescheduleSession(null)}
         onRescheduled={async () => {
           Alert.alert("Rescheduled", "Your appointment time has been updated.");
-          await runSync({ showSpinner: false });
+
+          await runSync({
+            showSpinner: false,
+          });
         }}
       />
 
@@ -504,7 +570,10 @@ export default function AppointmentScreen() {
               "Your appointment time has been updated.",
             );
           }
-          await runSync({ showSpinner: false });
+
+          await runSync({
+            showSpinner: false,
+          });
         }}
       />
     </SafeAreaView>

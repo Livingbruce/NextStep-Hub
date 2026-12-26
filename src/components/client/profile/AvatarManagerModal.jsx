@@ -4,7 +4,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -29,11 +29,14 @@ const ASPECT_PRESETS = [
 
 function computeCropRect(width, height, ratio) {
   if (!ratio || !width || !height) return null;
+
   const currentRatio = width / height;
+
   if (Math.abs(currentRatio - ratio) < 0.01) return null;
 
   if (currentRatio > ratio) {
     const cropWidth = Math.round(height * ratio);
+
     return {
       originX: Math.round((width - cropWidth) / 2),
       originY: 0,
@@ -43,6 +46,7 @@ function computeCropRect(width, height, ratio) {
   }
 
   const cropHeight = Math.round(width / ratio);
+
   return {
     originX: 0,
     originY: Math.round((height - cropHeight) / 2),
@@ -54,28 +58,43 @@ function computeCropRect(width, height, ratio) {
 export default function AvatarManagerModal({
   visible = false,
   currentAvatarUrl = null,
-  initialMode = "picker", // "picker" | "viewer"
+  initialMode = "picker",
   onClose = () => {},
   onAvatarUpdated = () => {},
 }) {
-  const [mode, setMode] = useState(initialMode);
-  const [draftAsset, setDraftAsset] = useState(null); // { uri, width, height }
+  const modalKey = [
+    visible ? "open" : "closed",
+    initialMode,
+    currentAvatarUrl || "no-avatar",
+  ].join("-");
+
+  return (
+    <AvatarManagerModalContent
+      key={modalKey}
+      visible={visible}
+      currentAvatarUrl={currentAvatarUrl}
+      initialMode={initialMode}
+      onClose={onClose}
+      onAvatarUpdated={onAvatarUpdated}
+    />
+  );
+}
+
+function AvatarManagerModalContent({
+  visible,
+  currentAvatarUrl,
+  initialMode,
+  onClose,
+  onAvatarUpdated,
+}) {
+  const [mode, setMode] = useState(
+    initialMode === "viewer" && currentAvatarUrl ? "viewer" : "picker",
+  );
+  const [draftAsset, setDraftAsset] = useState(null);
   const [aspectKey, setAspectKey] = useState("free");
   const [rotation, setRotation] = useState(0);
   const [flipHorizontal, setFlipHorizontal] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (visible) {
-      setMode(
-        initialMode === "viewer" && currentAvatarUrl ? "viewer" : "picker",
-      );
-      setDraftAsset(null);
-      setAspectKey("free");
-      setRotation(0);
-      setFlipHorizontal(false);
-    }
-  }, [visible, initialMode, currentAvatarUrl]);
 
   const buzz = (type) => Haptics.notificationAsync(type).catch(() => {});
 
@@ -90,6 +109,7 @@ export default function AvatarManagerModal({
   const handleCamera = async () => {
     try {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
+
       if (!perm.granted) {
         Alert.alert(
           "Permission needed",
@@ -97,12 +117,15 @@ export default function AvatarManagerModal({
         );
         return;
       }
+
       const res = await ImagePicker.launchCameraAsync({
         mediaTypes: ["images"],
         allowsEditing: false,
         quality: 0.9,
       });
+
       if (res.canceled || !res.assets?.length) return;
+
       const asset = res.assets[0];
       stageImage(asset.uri, asset.width, asset.height);
     } catch (err) {
@@ -113,6 +136,7 @@ export default function AvatarManagerModal({
   const handleGallery = async () => {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
       if (!perm.granted) {
         Alert.alert(
           "Permission needed",
@@ -120,12 +144,15 @@ export default function AvatarManagerModal({
         );
         return;
       }
+
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: false,
         quality: 0.9,
       });
+
       if (res.canceled || !res.assets?.length) return;
+
       const asset = res.assets[0];
       stageImage(asset.uri, asset.width, asset.height);
     } catch (err) {
@@ -140,11 +167,14 @@ export default function AvatarManagerModal({
         copyToCacheDirectory: true,
         multiple: false,
       });
+
       if (res.canceled || !res.assets?.length) return;
+
       const asset = res.assets[0];
+
       Image.getSize(
         asset.uri,
-        (w, h) => stageImage(asset.uri, w, h),
+        (width, height) => stageImage(asset.uri, width, height),
         () => stageImage(asset.uri, 1000, 1000),
       );
     } catch (err) {
@@ -167,10 +197,12 @@ export default function AvatarManagerModal({
           onPress: async () => {
             try {
               setBusy(true);
+
               const {
                 data: { user },
                 error: authErr,
               } = await supabase.auth.getUser();
+
               if (authErr || !user) throw new Error("Session expired.");
 
               const { error } = await supabase
@@ -180,6 +212,7 @@ export default function AvatarManagerModal({
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", user.id);
+
               if (error) throw error;
 
               buzz(Haptics.NotificationFeedbackType.Success);
@@ -199,23 +232,28 @@ export default function AvatarManagerModal({
 
   const handleSaveEditedAvatar = async () => {
     if (!draftAsset?.uri) return;
+
     try {
       setBusy(true);
 
       const actions = [];
+
       if (rotation !== 0) {
         actions.push({ rotate: rotation });
       }
+
       if (flipHorizontal) {
         actions.push({ flip: ImageManipulator.FlipType.Horizontal });
       }
 
       const preset = ASPECT_PRESETS.find((p) => p.key === aspectKey);
+
       const cropRect = computeCropRect(
         draftAsset.width,
         draftAsset.height,
         preset?.ratio,
       );
+
       if (cropRect) {
         actions.push({ crop: cropRect });
       }
@@ -238,20 +276,24 @@ export default function AvatarManagerModal({
         data: { user },
         error: authErr,
       } = await supabase.auth.getUser();
+
       if (authErr || !user) throw new Error("Session expired.");
 
       const fileName = `${user.id}/${Date.now()}.jpeg`;
+
       const { error: uploadErr } = await supabase.storage
         .from("avatars")
         .upload(fileName, decode(manipulated.base64), {
           contentType: "image/jpeg",
           upsert: false,
         });
+
       if (uploadErr) throw uploadErr;
 
       const {
         data: { publicUrl },
       } = supabase.storage.from("avatars").getPublicUrl(fileName);
+
       if (!publicUrl) throw new Error("Could not resolve public URL.");
 
       const { error: updateErr } = await supabase
@@ -261,6 +303,7 @@ export default function AvatarManagerModal({
           updated_at: new Date().toISOString(),
         })
         .eq("id", user.id);
+
       if (updateErr) throw updateErr;
 
       buzz(Haptics.NotificationFeedbackType.Success);
@@ -290,7 +333,9 @@ export default function AvatarManagerModal({
             <TouchableOpacity style={styles.viewerIconBtn} onPress={onClose}>
               <Ionicons name="close" size={22} color="#FFFFFF" />
             </TouchableOpacity>
+
             <Text style={styles.viewerTitle}>Profile Photo</Text>
+
             <View style={{ width: 40 }} />
           </View>
 
@@ -356,6 +401,7 @@ export default function AvatarManagerModal({
             <Text style={styles.sheetTitle}>
               {mode === "editor" ? "Crop & Edit Photo" : "Update Profile Photo"}
             </Text>
+
             <TouchableOpacity onPress={onClose} disabled={busy}>
               <Ionicons name="close" size={22} color={PROFILE_PALETTE.ink} />
             </TouchableOpacity>
@@ -380,9 +426,11 @@ export default function AvatarManagerModal({
               </View>
 
               <Text style={styles.subLabel}>Aspect Ratio</Text>
+
               <View style={styles.presetRow}>
                 {ASPECT_PRESETS.map((p) => {
                   const active = aspectKey === p.key;
+
                   return (
                     <TouchableOpacity
                       key={p.key}
@@ -434,6 +482,7 @@ export default function AvatarManagerModal({
                         : PROFILE_PALETTE.ink
                     }
                   />
+
                   <Text
                     style={[
                       styles.toolText,
@@ -453,6 +502,7 @@ export default function AvatarManagerModal({
                 >
                   <Text style={styles.backText}>Choose Another</Text>
                 </TouchableOpacity>
+
                 <TouchableOpacity
                   style={[styles.saveBtn, busy && { opacity: 0.65 }]}
                   disabled={busy}
@@ -476,10 +526,12 @@ export default function AvatarManagerModal({
                     color={PROFILE_PALETTE.teal}
                   />
                 </View>
+
                 <View style={styles.optionTextCol}>
                   <Text style={styles.optionTitle}>Camera</Text>
                   <Text style={styles.optionSub}>Take a new photo</Text>
                 </View>
+
                 <Ionicons
                   name="chevron-forward"
                   size={18}
@@ -498,12 +550,14 @@ export default function AvatarManagerModal({
                     color={PROFILE_PALETTE.teal}
                   />
                 </View>
+
                 <View style={styles.optionTextCol}>
                   <Text style={styles.optionTitle}>Gallery</Text>
                   <Text style={styles.optionSub}>
                     Pick from photos & crop freely
                   </Text>
                 </View>
+
                 <Ionicons
                   name="chevron-forward"
                   size={18}
@@ -519,12 +573,14 @@ export default function AvatarManagerModal({
                     color={PROFILE_PALETTE.teal}
                   />
                 </View>
+
                 <View style={styles.optionTextCol}>
                   <Text style={styles.optionTitle}>From Files</Text>
                   <Text style={styles.optionSub}>
                     Upload an image file from storage
                   </Text>
                 </View>
+
                 <Ionicons
                   name="chevron-forward"
                   size={18}

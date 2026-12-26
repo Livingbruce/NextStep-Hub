@@ -79,7 +79,7 @@ export default function HistoryCard({ session, index = 0, style }) {
 
       {!!clientReview?.feedback_text && (
         <Text style={[ca.note, { color: "#0369A1" }]}>
-          Client feedback: "{clientReview.feedback_text}"
+          Client feedback: &quot;{clientReview.feedback_text}&quot;
         </Text>
       )}
       {!!clientReview?.rating && (

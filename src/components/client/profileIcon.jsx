@@ -42,20 +42,25 @@ function getTimeGreeting(date = new Date()) {
 function formatFirstAndLastName(fallbackName = "Client") {
   const raw = String(fallbackName || "").trim();
   const parts = raw.split(/\s+/).filter(Boolean);
+
   if (parts.length >= 2) {
     return `${parts[0]} ${parts[parts.length - 1]}`;
   }
+
   return parts[0] || "Client";
 }
 
 function getFirstAndLastInitials(displayName) {
   const parts = (displayName || "").trim().split(/\s+/).filter(Boolean);
+
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
   }
+
   if (parts.length === 1) {
     return parts[0][0].toUpperCase();
   }
+
   return "C";
 }
 
@@ -64,6 +69,7 @@ function ProfileIconSkeleton() {
     <View style={styles.wrapper}>
       <View style={styles.profileGroup}>
         <Skeleton width={46} height={46} radius={23} />
+
         <View style={styles.nameBlock}>
           <Skeleton
             width={74}
@@ -86,88 +92,128 @@ export default function ProfileIcon({
   onLogoutPress = null,
 }) {
   const { user, logout } = useAuth();
+
   const effectiveUid = userId || user?.id || null;
+
   const fallbackDisplay = formatFirstAndLastName(fallbackName);
+
   const initialSlice = getCachedSliceSync(
     DASHBOARD_SCOPES.PROFILE,
     effectiveUid,
-    { displayName: fallbackDisplay, avatarUrl: null },
+    {
+      displayName: fallbackDisplay,
+      avatarUrl: null,
+    },
   );
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [imgError, setImgError] = useState(false);
+
   const [loading, setLoading] = useState(
     Boolean(effectiveUid && !initialSlice.data?.displayName),
   );
+
   const [displayName, setDisplayName] = useState(
     initialSlice.data?.displayName || fallbackDisplay,
   );
+
   const [avatarUrl, setAvatarUrl] = useState(
     initialSlice.data?.avatarUrl || null,
   );
 
   const greeting = useMemo(() => getTimeGreeting(), []);
+
   const initials = useMemo(
     () => getFirstAndLastInitials(displayName),
     [displayName],
   );
 
-  const loadUserProfile = useCallback(async () => {
-    try {
-      if (!effectiveUid) {
+  // Load the profile while the screen is focused.
+  const loadUserProfile = useCallback(
+    async (isActive) => {
+      try {
+        if (!effectiveUid) {
+          if (!isActive()) return;
+
+          setDisplayName(fallbackDisplay);
+          setAvatarUrl(null);
+          setLoading(false);
+
+          return;
+        }
+
+        const cached = await readCachedSliceAsync(
+          DASHBOARD_SCOPES.PROFILE,
+          effectiveUid,
+          {
+            displayName: fallbackDisplay,
+            avatarUrl: null,
+          },
+        );
+
+        if (!isActive()) return;
+
+        if (cached.data) {
+          setDisplayName(cached.data.displayName || fallbackDisplay);
+          setAvatarUrl(cached.data.avatarUrl || null);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
+
+        const result = await syncProfileSlice(effectiveUid, fallbackName);
+
+        if (!isActive()) return;
+
+        if (result?.data) {
+          setDisplayName(result.data.displayName || fallbackDisplay);
+          setAvatarUrl(result.data.avatarUrl || null);
+          setImgError(false);
+        }
+      } catch (error) {
+        if (!isActive()) return;
+
+        console.error("ProfileIcon load error:", error);
+
         setDisplayName(fallbackDisplay);
         setAvatarUrl(null);
-        setLoading(false);
-        return;
+      } finally {
+        if (isActive()) {
+          setLoading(false);
+        }
       }
+    },
+    [effectiveUid, fallbackName, fallbackDisplay],
+  );
 
-      const cached = await readCachedSliceAsync(
-        DASHBOARD_SCOPES.PROFILE,
-        effectiveUid,
-        { displayName: fallbackDisplay, avatarUrl: null },
-      );
-
-      if (cached.data) {
-        setDisplayName(cached.data.displayName || fallbackDisplay);
-        setAvatarUrl(cached.data.avatarUrl || null);
-        setLoading(false);
-      } else {
-        setLoading(true);
-      }
-
-      const result = await syncProfileSlice(effectiveUid, fallbackName);
-      if (result?.data) {
-        setDisplayName(result.data.displayName || fallbackDisplay);
-        setAvatarUrl(result.data.avatarUrl || null);
-        setImgError(false);
-      }
-    } catch {
-      setDisplayName(fallbackDisplay);
-      setAvatarUrl(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [effectiveUid, fallbackName, fallbackDisplay]);
-
-  useEffect(() => {
-    loadUserProfile();
-  }, [loadUserProfile]);
-
+  // One loading mechanism instead of duplicate effects.
   useFocusEffect(
     useCallback(() => {
-      loadUserProfile();
+      let active = true;
+
+      loadUserProfile(() => active);
+
+      return () => {
+        active = false;
+      };
     }, [loadUserProfile]),
   );
 
+  // Listen for profile changes from the dashboard sync system.
   useEffect(() => {
-    if (!effectiveUid) return;
+    if (!effectiveUid) return undefined;
+
     return subscribeDashboardScope(DASHBOARD_SCOPES.PROFILE, (payload) => {
-      if (payload.userId && payload.userId !== effectiveUid) return;
+      if (payload.userId && payload.userId !== effectiveUid) {
+        return;
+      }
+
       if (payload.data) {
         setDisplayName(payload.data.displayName || fallbackDisplay);
         setAvatarUrl(payload.data.avatarUrl || null);
         setImgError(false);
       }
+
       setLoading(false);
     });
   }, [effectiveUid, fallbackDisplay]);
@@ -186,10 +232,13 @@ export default function ProfileIcon({
 
   const handleLogout = async () => {
     setMenuOpen(false);
+
     try {
       await clearDashboardStorage(effectiveUid);
+
       setDisplayName(fallbackDisplay);
       setAvatarUrl(null);
+      setImgError(false);
 
       if (typeof onLogoutPress === "function") {
         await onLogoutPress();
@@ -225,6 +274,7 @@ export default function ProfileIcon({
 
         <View style={styles.nameBlock}>
           <Text style={styles.greetingLabel}>{greeting}</Text>
+
           <Text style={styles.userName} numberOfLines={1}>
             {displayName}
           </Text>
@@ -252,6 +302,7 @@ export default function ProfileIcon({
                     color={PALETTE.support}
                   />
                 </View>
+
                 <Text style={styles.menuText}>Profile</Text>
               </TouchableOpacity>
 
@@ -269,6 +320,7 @@ export default function ProfileIcon({
                     color={PALETTE.support}
                   />
                 </View>
+
                 <Text style={styles.menuText}>Settings</Text>
               </TouchableOpacity>
 
@@ -286,6 +338,7 @@ export default function ProfileIcon({
                     color={PALETTE.danger}
                   />
                 </View>
+
                 <Text style={[styles.menuText, styles.dangerText]}>Logout</Text>
               </TouchableOpacity>
             </Pressable>

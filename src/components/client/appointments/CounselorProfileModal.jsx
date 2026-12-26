@@ -21,46 +21,73 @@ import {
   FOREST,
 } from "../../../styles/(client)/appointments/booking";
 
-export default function CounselorProfileModal({
+const INITIAL_REVIEW_STATE = {
+  reviews: [],
+  averageRating: null,
+  totalReviews: 0,
+  totalSessions: 0,
+};
+
+export default function CounselorProfileModal(props) {
+  const { counselor } = props;
+
+  if (!counselor?.id) return null;
+
+  return <CounselorProfileModalContent key={counselor.id} {...props} />;
+}
+
+function CounselorProfileModalContent({
   counselor,
   price,
   currency = "KES",
   onClose,
   onSelectAndContinue,
 }) {
-  const [loadingReviews, setLoadingReviews] = useState(false);
-  const [reviewState, setReviewState] = useState({
-    reviews: [],
-    averageRating: null,
-    totalReviews: 0,
-    totalSessions: 0,
-  });
+  const [loadingReviews, setLoadingReviews] = useState(true);
+  const [reviewState, setReviewState] = useState(INITIAL_REVIEW_STATE);
 
   useEffect(() => {
-    if (!counselor?.id) return;
     let active = true;
-    setLoadingReviews(true);
+
     fetchCounselorReviews(counselor.id)
-      .then((res) => active && setReviewState(res))
-      .finally(() => active && setLoadingReviews(false));
+      .then((res) => {
+        if (active) {
+          setReviewState(res || INITIAL_REVIEW_STATE);
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to fetch counselor reviews:", error);
+
+        if (active) {
+          setReviewState(INITIAL_REVIEW_STATE);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoadingReviews(false);
+        }
+      });
+
     return () => {
       active = false;
     };
-  }, [counselor?.id]);
-
-  if (!counselor) return null;
+  }, [counselor.id]);
 
   const fullName =
     `Counselor ${counselor.first_name || ""} ${counselor.surname || ""}`.trim();
+
   const initials = getCounselorInitials(counselor);
   const gender = formatGender(counselor.gender);
+
   const expText =
     counselor.years_of_experience != null
       ? `${counselor.years_of_experience} ${
           counselor.years_of_experience === 1 ? "year" : "years"
         } of experience`
       : null;
+
   const heroMeta = [gender, expText].filter(Boolean).join(" • ");
+
   const specs = Array.isArray(counselor.specializations)
     ? counselor.specializations
     : [];
@@ -80,10 +107,12 @@ export default function CounselorProfileModal({
           >
             <Ionicons name="arrow-back" size={20} color={BOOKING_PALETTE.ink} />
           </TouchableOpacity>
+
           <View style={cp.topCenter}>
             <Text style={cp.topTitle}>Counselor Details</Text>
             <Text style={cp.topSub}>Step 5 of 7 • Counselor Details</Text>
           </View>
+
           <View style={cp.spacer} />
         </View>
 
@@ -104,6 +133,7 @@ export default function CounselorProfileModal({
                     <Text style={cp.initialsText}>{initials}</Text>
                   </View>
                 )}
+
                 <View style={cp.badge}>
                   <Text style={cp.badgeText}>• Online today</Text>
                 </View>
@@ -111,11 +141,13 @@ export default function CounselorProfileModal({
 
               <View style={cp.heroDetailsCol}>
                 <Text style={cp.name}>{fullName}</Text>
+
                 {!!heroMeta && (
                   <View style={cp.metaPill}>
                     <Text style={cp.metaPillText}>{heroMeta}</Text>
                   </View>
                 )}
+
                 <Text style={cp.role}>Verified Counselor</Text>
               </View>
             </View>
@@ -129,11 +161,13 @@ export default function CounselorProfileModal({
                     : "No ratings yet"}
                 </Text>
               </View>
+
               <View style={cp.statPill}>
                 <Text style={cp.statText}>
                   {reviewState.totalSessions} Completed
                 </Text>
               </View>
+
               <View style={cp.statPill}>
                 <Text style={cp.statText}>
                   {currency}{" "}
@@ -147,6 +181,7 @@ export default function CounselorProfileModal({
           {specs.length > 0 && (
             <View style={cp.section}>
               <Text style={cp.sectionTitle}>Specializations</Text>
+
               <View style={cp.chips}>
                 {specs.map((spec) => (
                   <View key={spec} style={cp.chip}>
@@ -161,6 +196,7 @@ export default function CounselorProfileModal({
             <Text style={cp.sectionTitle}>
               About {counselor.first_name || "Counselor"}
             </Text>
+
             <Text style={cp.paragraph}>
               {counselor.about || "No bio provided yet."}
             </Text>
@@ -168,6 +204,7 @@ export default function CounselorProfileModal({
 
           <View style={cp.section}>
             <Text style={cp.sectionTitle}>Availability</Text>
+
             <Text style={cp.paragraph}>
               Mon – Fri, 8:00 AM – 5:00 PM (Lunch 1:00 PM – 2:00 PM) • Online &
               Phone
@@ -176,6 +213,7 @@ export default function CounselorProfileModal({
 
           <View style={cp.section}>
             <Text style={cp.sectionTitle}>Client Reviews</Text>
+
             {loadingReviews ? (
               <ActivityIndicator color={FOREST} style={cp.loader} />
             ) : !reviewState.reviews.length ? (
@@ -185,12 +223,14 @@ export default function CounselorProfileModal({
                 <View key={rev.id} style={cp.reviewCard}>
                   <View style={cp.reviewHeader}>
                     <Text style={cp.reviewerName}>{rev.reviewerName}</Text>
+
                     {rev.rating != null && (
                       <Text style={cp.reviewRating}>
                         ★ {rev.rating.toFixed(1)}
                       </Text>
                     )}
                   </View>
+
                   {!!rev.feedbackText && (
                     <Text style={cp.reviewBody}>{rev.feedbackText}</Text>
                   )}
@@ -208,6 +248,7 @@ export default function CounselorProfileModal({
             <Text style={cp.ctaTitle}>
               Select {counselor.first_name || "Counselor"} & Continue →
             </Text>
+
             <Text style={cp.ctaSub}>Proceed to date & time selection</Text>
           </TouchableOpacity>
         </View>

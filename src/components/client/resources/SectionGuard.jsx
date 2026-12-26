@@ -1,9 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Component, useEffect, useRef } from "react";
+import { Component, useEffect, useState } from "react";
 import { Animated, Text, TouchableOpacity, View } from "react-native";
-import {
-  RESOURCES_PALETTE
-} from "../../../styles/(client)/programs";
+import { RESOURCES_PALETTE } from "../../../styles/(client)/programs";
 
 export class SectionErrorBoundary extends Component {
   constructor(props) {
@@ -40,6 +38,7 @@ export class SectionErrorBoundary extends Component {
         />
       );
     }
+
     return this.props.children;
   }
 }
@@ -63,6 +62,7 @@ export function SectionErrorCard({
       }}
     >
       <Ionicons name="alert-circle-outline" size={20} color="#DC2626" />
+
       <View style={{ flex: 1, gap: 2 }}>
         <Text
           style={{
@@ -73,10 +73,12 @@ export function SectionErrorCard({
         >
           {title}
         </Text>
+
         <Text style={{ fontSize: 12, color: RESOURCES_PALETTE.muted }}>
           {message}
         </Text>
       </View>
+
       {onRetry ? (
         <TouchableOpacity
           onPress={onRetry}
@@ -104,7 +106,7 @@ export function SectionErrorCard({
 }
 
 export function SkeletonBlock({ style }) {
-  const pulse = useRef(new Animated.Value(0.45)).current;
+  const [pulse] = useState(() => new Animated.Value(0.45));
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -121,7 +123,9 @@ export function SkeletonBlock({ style }) {
         }),
       ]),
     );
+
     loop.start();
+
     return () => loop.stop();
   }, [pulse]);
 

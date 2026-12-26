@@ -16,7 +16,7 @@ import { supabase } from "../../../libs/supabase";
 import { styles } from "../../styles/(admin)/programs";
 
 export default function Programs() {
-  const [activeTab, setActiveTab] = useState("upcoming"); // 'upcoming' | 'past'
+  const [activeTab, setActiveTab] = useState("upcoming");
   const [programs, setPrograms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -24,77 +24,114 @@ export default function Programs() {
   // Selected Program Modal State
   const [selectedProgram, setSelectedProgram] = useState(null);
   const [detailModalVisible, setDetailModalVisible] = useState(false);
-  const [activeDetailTab, setActiveDetailTab] = useState("participants"); // 'participants' | 'invigilators'
+  const [activeDetailTab, setActiveDetailTab] = useState("participants");
 
-  // Fetch Programs with joined Creator, Participants (with Profiles), and Moderators
-  const fetchPrograms = async () => {
-    try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from("programs")
-        .select(
-          `
-          *,
-          creator:created_by (
+  // Fetch Programs from Supabase.
+  // This function retrieves data only. It does not update React state.
+  const fetchPrograms = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("programs")
+      .select(
+        `
+        *,
+        creator:created_by (
+          id,
+          first_name,
+          surname,
+          email,
+          phone_no
+        ),
+        moderators:program_moderators (
+          id,
+          full_name,
+          email,
+          phone_no
+        ),
+        participants:program_participants (
+          id,
+          status,
+          mpesa_reference,
+          created_at,
+          profile:client_id (
             id,
             first_name,
             surname,
             email,
             phone_no
-          ),
-          moderators:program_moderators (
-            id,
-            full_name,
-            email,
-            phone_no
-          ),
-          participants:program_participants (
-            id,
-            status,
-            mpesa_reference,
-            created_at,
-            profile:client_id (
-              id,
-              first_name,
-              surname,
-              email,
-              phone_no
-            )
           )
-        `,
         )
-        .order("starts_at", { ascending: true });
+      `,
+      )
+      .order("starts_at", { ascending: true });
 
-      if (error) throw error;
-      setPrograms(data || []);
-    } catch (err) {
-      console.error("Error fetching programs:", err.message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+    if (error) {
+      throw error;
     }
-  };
 
-  useEffect(() => {
-    fetchPrograms();
+    return data || [];
   }, []);
 
+  // Initial data loading.
+  useEffect(() => {
+    let active = true;
+
+    fetchPrograms()
+      .then((data) => {
+        if (active) {
+          setPrograms(data);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          console.error("Error fetching programs:", err.message);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchPrograms]);
+
+  // Pull-to-refresh.
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchPrograms();
-  }, []);
 
-  // Filter Upcoming / Past Programs
+    fetchPrograms()
+      .then((data) => {
+        setPrograms(data);
+      })
+      .catch((err) => {
+        console.error("Error refreshing programs:", err.message);
+      })
+      .finally(() => {
+        setRefreshing(false);
+      });
+  }, [fetchPrograms]);
+
+  // Filter Upcoming / Past Programs.
   const now = new Date();
-  const upcomingPrograms = programs.filter((p) => new Date(p.starts_at) >= now);
-  const pastPrograms = programs.filter((p) => new Date(p.starts_at) < now);
+
+  const upcomingPrograms = programs.filter(
+    (program) => new Date(program.starts_at) >= now,
+  );
+
+  const pastPrograms = programs.filter(
+    (program) => new Date(program.starts_at) < now,
+  );
 
   const displayedPrograms =
     activeTab === "upcoming" ? upcomingPrograms : pastPrograms;
 
   const formatDate = (dateString) => {
     if (!dateString) return "N/A";
+
     const date = new Date(dateString);
+
     return date.toLocaleString("en-US", {
       month: "short",
       day: "numeric",
@@ -112,6 +149,7 @@ export default function Programs() {
 
   const renderProgramCard = ({ item }) => {
     const isUpcoming = new Date(item.starts_at) >= new Date();
+
     const creatorName = item.creator
       ? `${item.creator.first_name || ""} ${item.creator.surname || ""}`.trim()
       : "Unknown Creator";
@@ -138,6 +176,7 @@ export default function Programs() {
         <View style={styles.cardContent}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardTitle}>{item.title}</Text>
+
             <View
               style={[
                 styles.statusBadge,
@@ -193,6 +232,7 @@ export default function Programs() {
                 {item.participants?.length || 0} Registered
               </Text>
             </View>
+
             <View style={styles.attendeeTag}>
               <Ionicons
                 name="shield-checkmark-outline"
@@ -296,6 +336,7 @@ export default function Programs() {
               <TouchableOpacity onPress={() => setDetailModalVisible(false)}>
                 <Ionicons name="close-circle" size={28} color="#475569" />
               </TouchableOpacity>
+
               <Text style={styles.modalTitle} numberOfLines={1}>
                 {selectedProgram.title}
               </Text>
@@ -316,6 +357,7 @@ export default function Programs() {
                 <Text style={styles.sectionHeading}>
                   Created By (Counselor)
                 </Text>
+
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Name:</Text>
                   <Text style={styles.detailValue}>
@@ -323,12 +365,14 @@ export default function Programs() {
                     {selectedProgram.creator?.surname || "N/A"}
                   </Text>
                 </View>
+
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Email:</Text>
                   <Text style={styles.detailValue}>
                     {selectedProgram.creator?.email || "N/A"}
                   </Text>
                 </View>
+
                 <View style={styles.detailRow}>
                   <Text style={styles.detailLabel}>Phone:</Text>
                   <Text style={styles.detailValue}>
@@ -337,7 +381,7 @@ export default function Programs() {
                 </View>
               </View>
 
-              {/* Sub-Tabs for Participants vs Invigilators */}
+              {/* Sub-Tabs */}
               <View style={styles.subTabContainer}>
                 <TouchableOpacity
                   style={[
@@ -384,17 +428,21 @@ export default function Programs() {
                     selectedProgram.participants.map((item) => (
                       <View key={item.id} style={styles.personCard}>
                         <Ionicons name="person" size={20} color="#1E3A8A" />
+
                         <View style={styles.personDetails}>
                           <Text style={styles.personName}>
                             {item.profile?.first_name}{" "}
                             {item.profile?.surname || "Anonymous"}
                           </Text>
+
                           <Text style={styles.personMeta}>
                             Email: {item.profile?.email || "N/A"}
                           </Text>
+
                           <Text style={styles.personMeta}>
                             Phone: {item.profile?.phone_no || "N/A"}
                           </Text>
+
                           {item.mpesa_reference && (
                             <Text style={styles.personMeta}>
                               M-Pesa Ref: {item.mpesa_reference}
@@ -423,11 +471,14 @@ export default function Programs() {
                           size={20}
                           color="#059669"
                         />
+
                         <View style={styles.personDetails}>
                           <Text style={styles.personName}>{mod.full_name}</Text>
+
                           <Text style={styles.personMeta}>
                             Email: {mod.email}
                           </Text>
+
                           <Text style={styles.personMeta}>
                             Phone: {mod.phone_no}
                           </Text>

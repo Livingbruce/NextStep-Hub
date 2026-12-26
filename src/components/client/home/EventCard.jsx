@@ -476,6 +476,7 @@ export default function EventCard({
 
   const loadPrograms = useCallback(async () => {
     if (!isStandaloneList) return;
+
     try {
       if (!userId) {
         setPrograms([]);
@@ -489,6 +490,7 @@ export default function EventCard({
         userId,
         { programs: [], registeredIds: [] },
       );
+
       if (cached.data) {
         setPrograms(cached.data.programs || []);
         setRegisteredIds(new Set(cached.data.registeredIds || []));
@@ -498,6 +500,7 @@ export default function EventCard({
       }
 
       const result = await syncProgramsSlice(userId);
+
       if (result?.data) {
         setPrograms(result.data.programs || []);
         setRegisteredIds(new Set(result.data.registeredIds || []));
@@ -509,10 +512,6 @@ export default function EventCard({
     }
   }, [isStandaloneList, userId]);
 
-  useEffect(() => {
-    loadPrograms();
-  }, [loadPrograms, refreshTrigger]);
-
   useFocusEffect(
     useCallback(() => {
       loadPrograms();
@@ -521,12 +520,15 @@ export default function EventCard({
 
   useEffect(() => {
     if (!isStandaloneList || !userId) return;
+
     return subscribeDashboardScope(DASHBOARD_SCOPES.PROGRAMS, (payload) => {
       if (payload.userId && payload.userId !== userId) return;
+
       if (payload.data) {
         setPrograms(payload.data.programs || []);
         setRegisteredIds(new Set(payload.data.registeredIds || []));
       }
+
       setLoading(false);
     });
   }, [isStandaloneList, userId]);
@@ -545,6 +547,7 @@ export default function EventCard({
       location_details,
       call_status,
     } = item;
+
     const { isJoinBlocked, blockedLabel } = getSessionAvailability(
       item,
       Date.now(),
@@ -587,9 +590,11 @@ export default function EventCard({
         Alert.alert("Notice", "The meeting link is not yet available.");
         return;
       }
+
       const url = location_details.startsWith("http")
         ? location_details
         : `https://${location_details}`;
+
       Linking.openURL(url).catch(() =>
         Alert.alert("Error", "Could not open the meeting link."),
       );
@@ -601,7 +606,9 @@ export default function EventCard({
         Alert.alert("Notice", "The phone number is not yet available.");
         return;
       }
+
       const cleanPhone = location_details.replace(/[^0-9+]/g, "");
+
       Linking.openURL(`tel:${cleanPhone}`).catch(() =>
         Alert.alert("Error", "Could not initiate the call."),
       );
@@ -621,6 +628,7 @@ export default function EventCard({
       onRegister(item);
       return;
     }
+
     router.push({
       pathname: "programs/regPrograms",
       params: {
@@ -655,6 +663,7 @@ export default function EventCard({
   const q = String(searchQuery || "")
     .trim()
     .toLowerCase();
+
   const visiblePrograms = q
     ? programs.filter(
         (p) =>

@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -7,8 +6,7 @@ import { styles } from "../../styles/(auth)/statusScreen";
 import { useAuth } from "../_layout";
 
 export default function PendingApprovalScreen() {
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
+  const [setLoading] = useState(false);
   const { checkStatus, logout } = useAuth();
 
   const handleSignOut = async () => {

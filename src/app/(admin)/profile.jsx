@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { decode } from "base64-arraybuffer";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,7 @@ import { styles } from "../../styles/(admin)/profile";
 
 export default function Profile() {
   const router = useRouter();
+
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -39,63 +40,84 @@ export default function Profile() {
     profileImageUri: null,
   });
 
-  useEffect(() => {
-    fetchProfile();
-  }, []);
+  // Fetch the authenticated administrator's profile.
+  // This function retrieves data only. It does not update React state.
+  const fetchProfile = useCallback(async () => {
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
 
-  const fetchProfile = async () => {
-    try {
-      setLoading(true);
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError || !user) {
-        router.replace("/(auth)/landing");
-        return;
-      }
-
-      const { data: dbProfile, error: dbError } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .single();
-
-      if (
-        dbError ||
-        !dbProfile ||
-        dbProfile.id !== user.id ||
-        dbProfile.role?.toLowerCase() !== "admin"
-      ) {
-        Alert.alert("Unauthorized Access", "Profile identity mismatch.");
-        await supabase.auth.signOut();
-        router.replace("/(auth)/landing");
-        return;
-      }
-
-      setProfile({
-        id: dbProfile.id,
-        firstName: dbProfile.first_name || "",
-        middleName: dbProfile.middle_name || "",
-        surname: dbProfile.surname || "",
-        email: user.email || dbProfile.email || "",
-        phone: dbProfile.phone_no || "",
-        altPhone: dbProfile.alt_phone_no || "",
-        relationshipStatus: dbProfile.relationship_status || "",
-        religion: dbProfile.religion || "",
-        gender: dbProfile.gender || "",
-        county: dbProfile.county || "",
-        bio: dbProfile.about || "",
-        profileImageUri: dbProfile.avatar_url || null,
-      });
-    } catch (err) {
-      console.error("Error fetching profile:", err);
+    if (authError || !user) {
       router.replace("/(auth)/landing");
-    } finally {
-      setLoading(false);
+      return null;
     }
-  };
+
+    const { data: dbProfile, error: dbError } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", user.id)
+      .single();
+
+    if (
+      dbError ||
+      !dbProfile ||
+      dbProfile.id !== user.id ||
+      dbProfile.role?.toLowerCase() !== "admin"
+    ) {
+      Alert.alert("Unauthorized Access", "Profile identity mismatch.");
+      await supabase.auth.signOut();
+      router.replace("/(auth)/landing");
+      return null;
+    }
+
+    return {
+      id: dbProfile.id,
+      firstName: dbProfile.first_name || "",
+      middleName: dbProfile.middle_name || "",
+      surname: dbProfile.surname || "",
+      email: user.email || dbProfile.email || "",
+      phone: dbProfile.phone_no || "",
+      altPhone: dbProfile.alt_phone_no || "",
+      relationshipStatus: dbProfile.relationship_status || "",
+      religion: dbProfile.religion || "",
+      gender: dbProfile.gender || "",
+      county: dbProfile.county || "",
+      bio: dbProfile.about || "",
+      profileImageUri: dbProfile.avatar_url || null,
+    };
+  }, [router]);
+
+  // Load the profile asynchronously and update state after the request.
+  useEffect(() => {
+    let isActive = true;
+
+    const loadProfile = async () => {
+      try {
+        const fetchedProfile = await fetchProfile();
+
+        if (isActive && fetchedProfile) {
+          setProfile(fetchedProfile);
+        }
+      } catch (err) {
+        console.error("Error fetching profile:", err);
+
+        if (isActive) {
+          router.replace("/(auth)/landing");
+        }
+      } finally {
+        if (isActive) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadProfile();
+
+    return () => {
+      isActive = false;
+    };
+  }, [fetchProfile, router]);
 
   const getInitials = (first, surname) => {
     const f = first ? first.trim().charAt(0).toUpperCase() : "";
@@ -136,7 +158,6 @@ export default function Profile() {
       }
     } catch (error) {
       console.error("Image picker error:", error);
-
       Alert.alert("Error", error?.message || "Could not select the image.");
     }
   };
@@ -145,9 +166,7 @@ export default function Profile() {
     try {
       setSaving(true);
 
-      // --------------------------------------------------
-      // 1. Get the currently authenticated user
-      // --------------------------------------------------
+      // 1. Get the currently authenticated user.
       const {
         data: { user },
         error: userError,
@@ -169,45 +188,34 @@ export default function Profile() {
       console.log("Authenticated user:", user.id);
       console.log("Profile ID:", profile?.id);
 
-      // --------------------------------------------------
-      // 2. Make sure we have an image
-      // --------------------------------------------------
+      // 2. Make sure we have an image.
       if (!asset.base64) {
         throw new Error("Image data is missing.");
       }
 
-      // --------------------------------------------------
-      // 3. Determine file extension
-      // --------------------------------------------------
+      // 3. Determine file extension.
       let fileExt = asset.uri?.split(".").pop()?.toLowerCase() || "jpeg";
 
-      // Normalize extension
       if (fileExt === "jpg") {
         fileExt = "jpeg";
       }
 
       const contentType = `image/${fileExt}`;
 
-      // --------------------------------------------------
-      // 4. Create a unique storage path
-      // --------------------------------------------------
+      // 4. Create a unique storage path.
       const fileName = `${user.id}/${Date.now()}.${fileExt}`;
 
       console.log("Uploading to:", fileName);
       console.log("Content type:", contentType);
 
-      // --------------------------------------------------
-      // 5. Convert base64 image to binary
-      // --------------------------------------------------
+      // 5. Convert base64 image to binary.
       const fileData = decode(asset.base64);
 
       if (!fileData) {
         throw new Error("Could not decode image.");
       }
 
-      // --------------------------------------------------
-      // 6. Upload to Supabase Storage
-      // --------------------------------------------------
+      // 6. Upload to Supabase Storage.
       const { data: uploadData, error: uploadError } = await supabase.storage
         .from("avatars")
         .upload(fileName, fileData, {
@@ -222,9 +230,7 @@ export default function Profile() {
 
       console.log("Upload successful:", uploadData);
 
-      // --------------------------------------------------
-      // 7. Get public URL
-      // --------------------------------------------------
+      // 7. Get public URL.
       const {
         data: { publicUrl },
       } = supabase.storage.from("avatars").getPublicUrl(fileName);
@@ -235,9 +241,7 @@ export default function Profile() {
 
       console.log("Public URL:", publicUrl);
 
-      // --------------------------------------------------
-      // 8. Update the user's profile
-      // --------------------------------------------------
+      // 8. Update the user's profile.
       const { error: updateError } = await supabase
         .from("profiles")
         .update({
@@ -250,9 +254,7 @@ export default function Profile() {
         throw updateError;
       }
 
-      // --------------------------------------------------
-      // 9. Update local state
-      // --------------------------------------------------
+      // 9. Update local state.
       setProfile((prev) => ({
         ...prev,
         profileImageUri: publicUrl,
@@ -262,7 +264,6 @@ export default function Profile() {
       Alert.alert("Success", "Profile picture updated successfully!");
     } catch (error) {
       console.error("Upload error:", error);
-
       Alert.alert("Upload Failed", error?.message || "Could not upload image.");
     } finally {
       setSaving(false);
@@ -272,6 +273,7 @@ export default function Profile() {
   const handleSaveProfile = async () => {
     try {
       setSaving(true);
+
       const updates = {
         first_name: profile.firstName,
         middle_name: profile.middleName,
@@ -323,6 +325,7 @@ export default function Profile() {
         {/* Header Action */}
         <View style={styles.headerRow}>
           <Text style={styles.headerTitle}>Admin Profile</Text>
+
           <TouchableOpacity
             style={[
               styles.editToggleButton,
@@ -382,13 +385,15 @@ export default function Profile() {
               {fullName || "System Administrator"}
             </Text>
           )}
+
           <Text style={styles.userRoleTag}>System Administrator</Text>
         </View>
 
-        {/* Name Fields Section (When Editing) */}
+        {/* Name Fields Section */}
         {isEditing && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Full Name Details</Text>
+
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>First Name</Text>
               <TextInput
@@ -400,6 +405,7 @@ export default function Profile() {
                 placeholder="First Name"
               />
             </View>
+
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Middle Name (Optional)</Text>
               <TextInput
@@ -411,6 +417,7 @@ export default function Profile() {
                 placeholder="Middle Name"
               />
             </View>
+
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Surname</Text>
               <TextInput
@@ -508,7 +515,7 @@ export default function Profile() {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Personal & Location Details</Text>
 
-          {/* Gender Section */}
+          {/* Gender */}
           <View style={styles.infoRow}>
             <Ionicons
               name="person-outline"
@@ -563,7 +570,7 @@ export default function Profile() {
 
           <View style={styles.divider} />
 
-          {/* County Section */}
+          {/* County */}
           <View style={styles.infoRow}>
             <Ionicons
               name="location-outline"

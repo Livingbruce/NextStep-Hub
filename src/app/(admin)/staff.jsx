@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -8,9 +8,10 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+
 import { supabase } from "../../../libs/supabase";
 import { sendEmail } from "../../services/emailServer";
 import { staffInviteEmail } from "../../services/emailTemplates";
@@ -25,90 +26,137 @@ export default function StaffManagement() {
 
   const [selectedRoleTab, setSelectedRoleTab] = useState("Counselor");
 
-  const fetchStaffData = async () => {
-    setLoading(true);
-    try {
-      // 1. Fetch whitelisted records
-      const { data: whitelist, error: whitelistErr } = await supabase
-        .from("staff_whitelist")
-        .select("id, email, role");
+  /* ---- Fetch staff data without updating component state ---- */
 
-      if (whitelistErr) throw whitelistErr;
+  const fetchStaffData = useCallback(async () => {
+    // 1. Fetch whitelisted records
+    const { data: whitelist, error: whitelistErr } = await supabase
+      .from("staff_whitelist")
+      .select("id, email, role");
 
-      // 2. Fetch created profiles matching staff roles using updated boolean flags
-      const { data: profiles, error: profilesErr } = await supabase
-        .from("profiles")
-        .select("id, full_name, email, role, approved, suspended")
-        .in("role", ["Counselor", "Admin"]);
+    if (whitelistErr) {
+      throw whitelistErr;
+    }
 
-      if (profilesErr) throw profilesErr;
+    // 2. Fetch registered staff profiles
+    const { data: profiles, error: profilesErr } = await supabase
+      .from("profiles")
+      .select("id, full_name, email, role, approved, suspended")
+      .in("role", ["Counselor", "Admin"]);
 
-      const combined = [];
+    if (profilesErr) {
+      throw profilesErr;
+    }
 
-      // 3. Process registered staff from profiles
-      profiles?.forEach((prof) => {
-        let derivedStatus = "Pending Approval";
-        if (prof.suspended) {
-          derivedStatus = "Suspended";
-        } else if (prof.approved) {
-          derivedStatus = "Active";
-        }
+    const combined = [];
 
+    // 3. Process registered staff
+    profiles?.forEach((profile) => {
+      let derivedStatus = "Pending Approval";
+
+      if (profile.suspended) {
+        derivedStatus = "Suspended";
+      } else if (profile.approved) {
+        derivedStatus = "Active";
+      }
+
+      combined.push({
+        id: profile.id,
+        name: profile.full_name || null,
+        email: profile.email,
+        role: profile.role,
+        approved: profile.approved ?? false,
+        suspended: profile.suspended ?? false,
+        status: derivedStatus,
+        hasAccount: true,
+      });
+    });
+
+    // 4. Process whitelisted staff who have not registered
+    whitelist?.forEach((entry) => {
+      const isRegistered = profiles?.some(
+        (profile) =>
+          profile.email?.toLowerCase() === entry.email?.toLowerCase(),
+      );
+
+      if (!isRegistered) {
         combined.push({
-          id: prof.id,
-          name: prof.full_name || null,
-          email: prof.email,
-          role: prof.role,
-          approved: prof.approved ?? false,
-          suspended: prof.suspended ?? false,
-          status: derivedStatus,
-          hasAccount: true,
+          id: `wl-${entry.id}`,
+          whitelistId: entry.id,
+          name: null,
+          email: entry.email,
+          role: entry.role,
+          approved: false,
+          suspended: false,
+          status: "Pending Signup",
+          hasAccount: false,
         });
-      });
+      }
+    });
 
-      // 4. Process pending whitelist entries (not yet signed up)
-      whitelist?.forEach((wl) => {
-        const isRegistered = profiles?.some(
-          (p) => p.email?.toLowerCase() === wl.email?.toLowerCase(),
-        );
+    return combined;
+  }, []);
 
-        if (!isRegistered) {
-          combined.push({
-            id: `wl-${wl.id}`,
-            whitelistId: wl.id,
-            name: null,
-            email: wl.email,
-            role: wl.role,
-            approved: false,
-            suspended: false,
-            status: "Pending Signup",
-            hasAccount: false,
-          });
-        }
-      });
+  /* ---- Refresh staff data after user actions ---- */
 
-      setStaffList(combined);
-    } catch (err) {
-      Alert.alert("Error fetching staff", err.message);
+  const refreshStaffData = useCallback(async () => {
+    setLoading(true);
+
+    try {
+      const updatedStaff = await fetchStaffData();
+      setStaffList(updatedStaff);
+    } catch (error) {
+      Alert.alert(
+        "Error fetching staff",
+        error?.message || "Unable to load staff records.",
+      );
     } finally {
       setLoading(false);
     }
-  };
+  }, [fetchStaffData]);
+
+  /* ---- Initial data load ---- */
 
   useEffect(() => {
-    fetchStaffData();
-  }, []);
+    let active = true;
+
+    fetchStaffData()
+      .then((staff) => {
+        if (active) {
+          setStaffList(staff);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          Alert.alert(
+            "Error fetching staff",
+            error?.message || "Unable to load staff records.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchStaffData]);
+
+  /* ---- Add staff to whitelist ---- */
 
   const handleAddWhitelist = async () => {
     const cleanEmail = whitelistEmail.trim().toLowerCase();
 
-    if (!cleanEmail || !cleanEmail.includes("@")) {
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       Alert.alert("Invalid Email", "Please enter a valid email address.");
       return;
     }
 
     const emailExists = staffList.some(
-      (s) => s.email?.toLowerCase() === cleanEmail,
+      (staff) => staff.email?.toLowerCase() === cleanEmail,
     );
 
     if (emailExists) {
@@ -127,7 +175,9 @@ export default function StaffManagement() {
         },
       ]);
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
 
       sendEmail({
         to: cleanEmail,
@@ -136,57 +186,89 @@ export default function StaffManagement() {
 
       setWhitelistEmail("");
       Keyboard.dismiss();
+
       Alert.alert(
         "Success",
         `${cleanEmail} whitelisted as a ${whitelistRole}.`,
       );
-      fetchStaffData();
-    } catch (err) {
-      Alert.alert("Error Whitelisting", err.message);
+
+      await refreshStaffData();
+    } catch (error) {
+      Alert.alert(
+        "Error Whitelisting",
+        error?.message || "Unable to whitelist this email.",
+      );
     }
   };
 
-  // Approval handler setting approved: true & suspended: false
+  /* ---- Approve staff ---- */
+
   const handleApprove = async (item) => {
     try {
       const { error } = await supabase
         .from("profiles")
-        .update({ approved: true, suspended: false })
+        .update({
+          approved: true,
+          suspended: false,
+        })
         .eq("id", item.id);
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
 
       Alert.alert("Staff Approved", `${item.email} is now Active.`);
-      fetchStaffData();
-    } catch (err) {
-      Alert.alert("Error Approving", err.message);
+
+      await refreshStaffData();
+    } catch (error) {
+      Alert.alert(
+        "Error Approving",
+        error?.message || "Unable to approve this staff member.",
+      );
     }
   };
 
-  // Toggle suspension state
+  /* ---- Toggle staff suspension ---- */
+
   const handleToggleSuspend = async (item) => {
     const newSuspendedState = !item.suspended;
+
     try {
       const { error } = await supabase
         .from("profiles")
-        .update({ suspended: newSuspendedState })
+        .update({
+          suspended: newSuspendedState,
+        })
         .eq("id", item.id);
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
 
       Alert.alert(
         newSuspendedState ? "Staff Suspended" : "Staff Un-suspended",
-        `${item.email} has been ${newSuspendedState ? "suspended" : "reactivated"}.`,
+        `${item.email} has been ${
+          newSuspendedState ? "suspended" : "reactivated"
+        }.`,
       );
-      fetchStaffData();
-    } catch (err) {
-      Alert.alert("Error updating suspension", err.message);
+
+      await refreshStaffData();
+    } catch (error) {
+      Alert.alert(
+        "Error updating suspension",
+        error?.message || "Unable to update staff status.",
+      );
     }
   };
 
+  /* ---- Remove staff ---- */
+
   const handleRemove = (item) => {
     Alert.alert("Remove Staff", `Deactivate ${item.email}?`, [
-      { text: "Cancel", style: "cancel" },
+      {
+        text: "Cancel",
+        style: "cancel",
+      },
       {
         text: "Deactivate",
         style: "destructive",
@@ -195,26 +277,45 @@ export default function StaffManagement() {
             if (item.hasAccount) {
               const { error } = await supabase
                 .from("profiles")
-                .update({ approved: false, suspended: true })
+                .update({
+                  approved: false,
+                  suspended: true,
+                })
                 .eq("id", item.id);
-              if (error) throw error;
+
+              if (error) {
+                throw error;
+              }
             }
-            await supabase
+
+            const { error: whitelistError } = await supabase
               .from("staff_whitelist")
               .delete()
               .eq("email", item.email.toLowerCase());
-            fetchStaffData();
-          } catch (err) {
-            Alert.alert("Error", err.message);
+
+            if (whitelistError) {
+              throw whitelistError;
+            }
+
+            await refreshStaffData();
+          } catch (error) {
+            Alert.alert(
+              "Error",
+              error?.message || "Unable to remove this staff member.",
+            );
           }
         },
       },
     ]);
   };
 
+  /* ---- Filter staff by selected role ---- */
+
   const filteredStaff = staffList.filter(
-    (s) => s.role?.toLowerCase() === selectedRoleTab.toLowerCase(),
+    (staff) => staff.role?.toLowerCase() === selectedRoleTab.toLowerCase(),
   );
+
+  /* ---- Staff card ---- */
 
   const renderStaffCard = ({ item }) => {
     const isPendingSignup = !item.hasAccount;
@@ -229,17 +330,23 @@ export default function StaffManagement() {
                 : item.email?.charAt(0).toUpperCase()}
             </Text>
           </View>
+
           <View style={styles.userInfo}>
             {item.name && <Text style={styles.userName}>{item.name}</Text>}
+
             <Text
               style={[
                 styles.userEmail,
-                !item.name && { fontSize: 15, fontWeight: "600" },
+                !item.name && {
+                  fontSize: 15,
+                  fontWeight: "600",
+                },
               ]}
             >
               {item.email}
             </Text>
           </View>
+
           <View
             style={[
               styles.statusBadge,
@@ -266,6 +373,7 @@ export default function StaffManagement() {
         </View>
 
         {/* Action Buttons */}
+
         <View style={styles.actionRow}>
           {!isPendingSignup && !item.approved && (
             <TouchableOpacity
@@ -277,6 +385,7 @@ export default function StaffManagement() {
                 size={16}
                 color="#059669"
               />
+
               <Text style={styles.approveBtnText}>Approve</Text>
             </TouchableOpacity>
           )}
@@ -295,6 +404,7 @@ export default function StaffManagement() {
                 size={16}
                 color="#D97706"
               />
+
               <Text style={styles.suspendBtnText}>
                 {item.suspended ? "Unsuspend" : "Suspend"}
               </Text>
@@ -306,6 +416,7 @@ export default function StaffManagement() {
             onPress={() => handleRemove(item)}
           >
             <Ionicons name="trash-outline" size={16} color="#DC2626" />
+
             <Text style={styles.removeBtnText}>Remove</Text>
           </TouchableOpacity>
         </View>
@@ -313,19 +424,26 @@ export default function StaffManagement() {
     );
   };
 
+  /* ---- List header ---- */
+
   const listHeader = (
     <View>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Staff Management</Text>
+
         <Text style={styles.headerSubtitle}>
-          Whitelist new staff and manage Counselor & Admin permissions
+          Whitelist new staff and manage Counselor &amp; Admin permissions
         </Text>
       </View>
 
+      {/* Whitelist section */}
+
       <View style={styles.whitelistSection}>
         <Text style={styles.sectionHeader}>Pre-Approve / Whitelist Staff</Text>
+
         <View style={styles.whitelistCard}>
           <Text style={styles.inputLabel}>Staff Email Address</Text>
+
           <TextInput
             style={styles.emailInput}
             placeholder="e.g. staff.member@nextstep.org"
@@ -337,6 +455,7 @@ export default function StaffManagement() {
           />
 
           <Text style={styles.inputLabel}>Assign Role</Text>
+
           <View style={styles.rolePickerRow}>
             <TouchableOpacity
               style={[
@@ -350,6 +469,7 @@ export default function StaffManagement() {
                 size={16}
                 color={whitelistRole === "Counselor" ? "#FFFFFF" : "#64748B"}
               />
+
               <Text
                 style={[
                   styles.roleChipText,
@@ -372,6 +492,7 @@ export default function StaffManagement() {
                 size={16}
                 color={whitelistRole === "Admin" ? "#FFFFFF" : "#64748B"}
               />
+
               <Text
                 style={[
                   styles.roleChipText,
@@ -389,13 +510,17 @@ export default function StaffManagement() {
             activeOpacity={0.8}
           >
             <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
+
             <Text style={styles.whitelistBtnText}>Whitelist Email</Text>
           </TouchableOpacity>
         </View>
       </View>
 
+      {/* Staff directory */}
+
       <View style={styles.staffListHeader}>
         <Text style={styles.sectionHeader}>Staff Directory</Text>
+
         <View style={styles.tabBar}>
           <TouchableOpacity
             style={[
@@ -411,7 +536,7 @@ export default function StaffManagement() {
               ]}
             >
               Counselors (
-              {staffList.filter((s) => s.role === "Counselor").length})
+              {staffList.filter((staff) => staff.role === "Counselor").length})
             </Text>
           </TouchableOpacity>
 
@@ -428,7 +553,8 @@ export default function StaffManagement() {
                 selectedRoleTab === "Admin" && styles.activeTabText,
               ]}
             >
-              Admins ({staffList.filter((s) => s.role === "Admin").length})
+              Admins (
+              {staffList.filter((staff) => staff.role === "Admin").length})
             </Text>
           </TouchableOpacity>
         </View>
@@ -443,6 +569,8 @@ export default function StaffManagement() {
       )}
     </View>
   );
+
+  /* ---- Screen ---- */
 
   return (
     <SafeAreaView style={styles.container}>
@@ -463,6 +591,7 @@ export default function StaffManagement() {
                 size={48}
                 color="#CBD5E1"
               />
+
               <Text style={styles.emptyText}>no staff added</Text>
             </View>
           ) : null

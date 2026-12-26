@@ -1,14 +1,15 @@
-import notifee, { EventType } from "@notifee/react-native";
 import * as Linking from "expo-linking";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { AppState } from "react-native";
+import notifee, { EventType } from "react-native-notify-kit";
 
 import { supabase } from "../../libs/supabase";
 import IncomingCallScreen from "../components/call/IncomingCallScreen";
@@ -45,15 +46,18 @@ export function IncomingCallProvider({ userId, role, children }) {
   const [liveMap, setLiveMap] = useState({});
 
   const incomingRef = useRef(null);
-  incomingRef.current = incoming;
-
   const inCallRef = useRef(false);
-  inCallRef.current = !!call.session;
 
   const openingIdsRef = useRef(new Set());
   const handledLinks = useRef(new Set());
 
   const isClient = role === "client";
+
+  // Synchronize refs after React commits, never during render.
+  useLayoutEffect(() => {
+    incomingRef.current = incoming;
+    inCallRef.current = !!call.session;
+  }, [incoming, call.session]);
 
   const dismiss = useCallback((id) => {
     setIncoming((current) =>
@@ -281,7 +285,11 @@ export function IncomingCallProvider({ userId, role, children }) {
       console.error("[IncomingCall] Push registration failed:", error);
     });
 
-    catchUp();
+    // Defer the initial lookup so the effect does not synchronously
+    // trigger state updates through open().
+    const initialCatchUp = setTimeout(() => {
+      catchUp();
+    }, 0);
 
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -289,7 +297,10 @@ export function IncomingCallProvider({ userId, role, children }) {
       }
     });
 
-    return () => subscription.remove();
+    return () => {
+      clearTimeout(initialCatchUp);
+      subscription.remove();
+    };
   }, [userId, isClient, catchUp]);
 
   // Handle notification actions.

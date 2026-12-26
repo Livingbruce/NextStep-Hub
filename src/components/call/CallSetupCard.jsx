@@ -60,8 +60,8 @@ export default function CallSetupCard() {
           lineHeight: 18,
         }}
       >
-        Allow these once so your counselor's call rings like a phone call, even
-        on the lock screen.
+        Allow these once so your counselor`&apos;`s call rings like a phone
+        call, even on the lock screen.
       </Text>
       {STEPS.map((s) => (
         <PressableScale

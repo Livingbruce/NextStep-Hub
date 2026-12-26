@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BackHandler,
   Keyboard,
@@ -55,6 +55,7 @@ const SUPPORT_EMAIL = "nstephub@gmail.com";
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const GENDER_OPTIONS = ["Male", "Female", "Prefer not to say"];
+
 const RELATIONSHIP_OPTIONS = [
   "Single",
   "Married",
@@ -64,6 +65,7 @@ const RELATIONSHIP_OPTIONS = [
   "Widowed",
   "Prefer not to say",
 ];
+
 const RELIGION_OPTIONS = [
   "Christian",
   "Islam",
@@ -103,30 +105,56 @@ const digitsOnly = (v) => v.replace(/[^0-9]/g, "");
 const phoneChars = (v) => v.replace(/[^0-9+\s\-()]/g, "");
 
 const validateKenyanPhone = (phone) => {
-  if (!phone) return { isValid: false, message: "Enter your phone number." };
+  if (!phone) {
+    return {
+      isValid: false,
+      message: "Enter your phone number.",
+    };
+  }
+
   const clean = phone.replace(/[\s\-()]/g, "");
+
   if (!/^(?:(?:\+?254)|0)?([71]\d{8})$/.test(clean)) {
     return {
       isValid: false,
       message: "Use a Kenyan number starting with 07, 01 or +254.",
     };
   }
+
   return { isValid: true };
 };
 
 const fieldOrder = (step, role, religion) => {
-  if (step === 1) return ["email", "password", "confirmPassword"];
+  if (step === 1) {
+    return ["email", "password", "confirmPassword"];
+  }
+
   if (step === 2) {
     const base = ["firstName", "middleName", "surname", "phoneNo"];
-    if (role === "Client") return [...base, "age", "county"];
-    if (role === "Counselor")
+
+    if (role === "Client") {
+      return [...base, "age", "county"];
+    }
+
+    if (role === "Counselor") {
       return [...base, "altPhoneNo", "yearsOfExperience"];
+    }
+
     return [...base, "altPhoneNo"];
   }
+
   const list = role === "Client" ? [] : ["age"];
-  if (religion === "Other") list.push("otherReligion");
-  if (role === "Client") list.push("emergencyPhone", "emergencyRelationship");
-  else list.push("about");
+
+  if (religion === "Other") {
+    list.push("otherReligion");
+  }
+
+  if (role === "Client") {
+    list.push("emergencyPhone", "emergencyRelationship");
+  } else {
+    list.push("about");
+  }
+
   return list;
 };
 
@@ -159,6 +187,7 @@ function Field({ error, children }) {
   return (
     <View>
       {children}
+
       {!!error && (
         <Animated.Text
           entering={FadeIn.duration(200)}
@@ -189,17 +218,19 @@ function ChipGroup({
           {required && <Text style={styles.requiredStar}> *</Text>}
         </Text>
       </View>
+
       <View style={styles.chipsGrid}>
-        {options.map((o) => (
+        {options.map((option) => (
           <SelectChip
-            key={o}
-            label={o}
-            selected={value === o}
-            onPress={() => onChange(o)}
+            key={option}
+            label={option}
+            selected={value === option}
+            onPress={() => onChange(option)}
             disabled={disabled}
           />
         ))}
       </View>
+
       {!!error && (
         <Animated.Text
           entering={FadeIn.duration(200)}
@@ -226,93 +257,131 @@ export default function SignupScreen() {
   const [done, setDone] = useState(false);
   const [formData, setFormData] = useState(initialForm);
   const [errors, setErrors] = useState({});
-  const [formError, setFormError] = useState(null); // { message, action }
+  const [formError, setFormError] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const scrollRef = useRef(null);
-  const inputRefs = useRef({});
   const transitioning = useRef(false);
   const specCounter = useRef(3);
 
   const isTablet = Math.min(width, height) >= 600;
+
   const sideInsets = {
     paddingLeft: Math.max(insets.left, 0) + 24,
     paddingRight: Math.max(insets.right, 0) + 24,
   };
 
   /* ---- header collapse while the keyboard is open ---- */
+
   const headerFull = insets.top + 136;
   const headerCompact = insets.top + 64;
+
   const collapse = useSharedValue(0);
+
   useEffect(() => {
     const showEvt =
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+
     const hideEvt =
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const s = Keyboard.addListener(showEvt, () => {
+
+    const showSubscription = Keyboard.addListener(showEvt, () => {
       setKeyboardOpen(true);
       collapse.set(withTiming(1, { duration: 250 }));
     });
-    const h = Keyboard.addListener(hideEvt, () => {
+
+    const hideSubscription = Keyboard.addListener(hideEvt, () => {
       setKeyboardOpen(false);
       collapse.set(withTiming(0, { duration: 250 }));
     });
+
     return () => {
-      s.remove();
-      h.remove();
+      showSubscription.remove();
+      hideSubscription.remove();
     };
   }, [collapse]);
 
   const headerStyle = useAnimatedStyle(() => ({
     height: interpolate(collapse.get(), [0, 1], [headerFull, headerCompact]),
   }));
+
   const stepperStyle = useAnimatedStyle(() => ({
     opacity: 1 - collapse.get(),
   }));
 
   /* ---- step slide transition ---- */
+
   const slide = useSharedValue(0);
+
   const contentStyle = useAnimatedStyle(() => ({
     opacity: 1 - Math.abs(slide.get()),
     transform: [{ translateX: -slide.get() * 36 }],
   }));
 
-  const goToStep = (next, after) => {
-    if (transitioning.current || next === step) return;
-    transitioning.current = true;
-    const dir = next > step ? 1 : -1;
-    Keyboard.dismiss();
-    slide.set(
-      withTiming(dir, { duration: 160, easing: Easing.in(Easing.quad) }),
-    );
-    setTimeout(() => {
-      setStep(next);
-      setErrors({});
-      setFormError(null);
-      scrollRef.current?.scrollTo({ y: 0, animated: false });
-      slide.set(-dir);
+  const goToStep = useCallback(
+    (next, after) => {
+      if (transitioning.current || next === step) {
+        return;
+      }
+
+      transitioning.current = true;
+
+      const direction = next > step ? 1 : -1;
+
+      Keyboard.dismiss();
+
       slide.set(
-        withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) }),
+        withTiming(direction, {
+          duration: 160,
+          easing: Easing.in(Easing.quad),
+        }),
       );
-      transitioning.current = false;
-      after?.();
-    }, 170);
-  };
+
+      setTimeout(() => {
+        setStep(next);
+        setErrors({});
+        setFormError(null);
+
+        scrollRef.current?.scrollTo({
+          y: 0,
+          animated: false,
+        });
+
+        slide.set(-direction);
+
+        slide.set(
+          withTiming(0, {
+            duration: 300,
+            easing: Easing.out(Easing.cubic),
+          }),
+        );
+
+        transitioning.current = false;
+        after?.();
+      }, 170);
+    },
+    [step, slide],
+  );
 
   /* ---- shake on error ---- */
+
   const shake = useSharedValue(0);
+
   const shakeStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: shake.get() }],
   }));
 
   const fail = (fieldErrors, form = null) => {
     setErrors(fieldErrors);
+
     setFormError(typeof form === "string" ? { message: form } : form);
+
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
       () => {},
     );
+
     shake.set(
       withSequence(
         withTiming(-10, { duration: 60 }),
@@ -320,129 +389,213 @@ export default function SignupScreen() {
         withTiming(0, { duration: 60 }),
       ),
     );
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
+
+    scrollRef.current?.scrollTo({
+      y: 0,
+      animated: true,
+    });
   };
 
   /* ---- Android hardware back moves one step back ---- */
+
   useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (!done && step > 1) {
-        goToStep(step - 1);
-        return true;
-      }
-      return false;
-    });
-    return () => sub.remove();
-  }, [step, done]);
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        if (!done && step > 1) {
+          goToStep(step - 1);
+          return true;
+        }
+
+        return false;
+      },
+    );
+
+    return () => subscription.remove();
+  }, [step, done, goToStep]);
 
   /* ---- form helpers ---- */
-  const updateField = (field, value) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
-    if (formError) setFormError(null);
-  };
 
-  const focusNext = (name) => {
-    const order = fieldOrder(step, selectedRole, formData.religion);
-    const next = order[order.indexOf(name) + 1];
-    if (next && inputRefs.current[next]) inputRefs.current[next].focus();
-    else Keyboard.dismiss();
+  const updateField = (field, value) => {
+    setFormData((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+
+    if (errors[field]) {
+      setErrors((previous) => ({
+        ...previous,
+        [field]: undefined,
+      }));
+    }
+
+    if (formError) {
+      setFormError(null);
+    }
   };
 
   /* ---- role detection via staff whitelist ---- */
+
   const fetchWhitelistRole = async (email) => {
     const { data, error } = await supabase
       .from("staff_whitelist")
       .select("role")
       .eq("email", email.trim().toLowerCase())
       .maybeSingle();
-    if (error) throw error;
+
+    if (error) {
+      throw error;
+    }
+
     const role = data?.role || "Client";
+
     setSelectedRole(role);
+
     return role;
   };
 
-  /* ---- validation (returns { field: message }) ---- */
-  const validateStep = (n) => {
-    const f = formData;
-    const e = {};
+  /* ---- validation ---- */
+
+  const validateStep = (number) => {
+    const form = formData;
+    const fieldErrors = {};
+
     const isClient = selectedRole === "Client";
     const isCounselor = selectedRole === "Counselor";
     const isStaff = !isClient;
 
-    if (n === 1) {
-      const email = f.email.trim();
-      if (!email) e.email = "Enter your email address.";
-      else if (!EMAIL_REGEX.test(email))
-        e.email = "That doesn't look like a valid email address.";
-      if (!f.password) e.password = "Create a password.";
-      else {
-        const pc = checkPassword(f.password, { email });
-        if (pc.message) e.password = pc.message;
+    if (number === 1) {
+      const email = form.email.trim();
+
+      if (!email) {
+        fieldErrors.email = "Enter your email address.";
+      } else if (!EMAIL_REGEX.test(email)) {
+        fieldErrors.email = "That doesn't look like a valid email address.";
+      }
+
+      if (!form.password) {
+        fieldErrors.password = "Create a password.";
+      } else {
+        const passwordCheck = checkPassword(form.password, { email });
+
+        if (passwordCheck.message) {
+          fieldErrors.password = passwordCheck.message;
+        }
       }
     }
 
-    if (n === 2) {
-      if (!f.firstName.trim()) e.firstName = "Enter your first name.";
-      if (!f.surname.trim()) e.surname = "Enter your surname.";
-      const phone = validateKenyanPhone(f.phoneNo.trim());
-      if (!phone.isValid) e.phoneNo = phone.message;
-      if (isStaff && f.altPhoneNo.trim()) {
-        const alt = validateKenyanPhone(f.altPhoneNo.trim());
-        if (!alt.isValid) e.altPhoneNo = alt.message;
+    if (number === 2) {
+      if (!form.firstName.trim()) {
+        fieldErrors.firstName = "Enter your first name.";
       }
-      if (isCounselor) {
-        if (!f.gender) e.gender = "Please choose an option.";
-        if (!f.yearsOfExperience)
-          e.yearsOfExperience = "Enter your years of experience.";
-        else if (parseInt(f.yearsOfExperience, 10) > 60)
-          e.yearsOfExperience = "That looks too high, please check.";
 
-        const hasChip = f.specializations.length > 0;
-        const hasCustom = f.customSpecializations.some((s) => s.text.trim());
+      if (!form.surname.trim()) {
+        fieldErrors.surname = "Enter your surname.";
+      }
+
+      const phone = validateKenyanPhone(form.phoneNo.trim());
+
+      if (!phone.isValid) {
+        fieldErrors.phoneNo = phone.message;
+      }
+
+      if (isStaff && form.altPhoneNo.trim()) {
+        const alternativePhone = validateKenyanPhone(form.altPhoneNo.trim());
+
+        if (!alternativePhone.isValid) {
+          fieldErrors.altPhoneNo = alternativePhone.message;
+        }
+      }
+
+      if (isCounselor) {
+        if (!form.gender) {
+          fieldErrors.gender = "Please choose an option.";
+        }
+
+        if (!form.yearsOfExperience) {
+          fieldErrors.yearsOfExperience = "Enter your years of experience.";
+        } else if (parseInt(form.yearsOfExperience, 10) > 60) {
+          fieldErrors.yearsOfExperience = "That looks too high, please check.";
+        }
+
+        const hasChip = form.specializations.length > 0;
+
+        const hasCustom = form.customSpecializations.some((specialization) =>
+          specialization.text.trim(),
+        );
+
         if (!hasChip && !hasCustom) {
-          e.specializations =
+          fieldErrors.specializations =
             "Choose or add at least one area of specialization.";
         }
       }
+
       if (isClient) {
-        if (!f.gender) e.gender = "Please choose an option.";
-        const age = parseInt(f.age, 10);
-        if (!f.age) e.age = "Enter your age.";
-        else if (age < 10 || age > 100) e.age = "Enter a valid age.";
-        if (!f.county.trim()) e.county = "Enter your county.";
+        if (!form.gender) {
+          fieldErrors.gender = "Please choose an option.";
+        }
+
+        const age = parseInt(form.age, 10);
+
+        if (!form.age) {
+          fieldErrors.age = "Enter your age.";
+        } else if (age < 10 || age > 100) {
+          fieldErrors.age = "Enter a valid age.";
+        }
+
+        if (!form.county.trim()) {
+          fieldErrors.county = "Enter your county.";
+        }
       }
     }
 
-    if (n === 3) {
-      if (!f.relationshipStatus)
-        e.relationshipStatus = "Please choose an option.";
-      if (!f.religion) e.religion = "Please choose an option.";
-      else if (f.religion === "Other" && !f.otherReligion.trim())
-        e.otherReligion = "Please specify your religion.";
+    if (number === 3) {
+      if (!form.relationshipStatus) {
+        fieldErrors.relationshipStatus = "Please choose an option.";
+      }
+
+      if (!form.religion) {
+        fieldErrors.religion = "Please choose an option.";
+      } else if (form.religion === "Other" && !form.otherReligion.trim()) {
+        fieldErrors.otherReligion = "Please specify your religion.";
+      }
 
       if (isClient) {
-        const ep = validateKenyanPhone(f.emergencyPhone.trim());
-        if (!ep.isValid) e.emergencyPhone = ep.message;
-        if (!f.emergencyRelationship.trim())
-          e.emergencyRelationship = "Who is this person to you? (e.g. Parent)";
+        const emergencyPhone = validateKenyanPhone(form.emergencyPhone.trim());
+
+        if (!emergencyPhone.isValid) {
+          fieldErrors.emergencyPhone = emergencyPhone.message;
+        }
+
+        if (!form.emergencyRelationship.trim()) {
+          fieldErrors.emergencyRelationship =
+            "Who is this person to you? (e.g. Parent)";
+        }
       } else {
-        const age = parseInt(f.age, 10);
-        if (!f.age) e.age = "Enter your age.";
-        else if (age < 18 || age > 100)
-          e.age = "Enter a valid age (18 or older).";
-        if (!f.about.trim())
-          e.about = "Write a short background about yourself.";
+        const age = parseInt(form.age, 10);
+
+        if (!form.age) {
+          fieldErrors.age = "Enter your age.";
+        } else if (age < 18 || age > 100) {
+          fieldErrors.age = "Enter a valid age (18 or older).";
+        }
+
+        if (!form.about.trim()) {
+          fieldErrors.about = "Write a short background about yourself.";
+        }
       }
     }
-    return e;
+
+    return fieldErrors;
   };
 
-  /* ---- submit ---- */
+  /* ---- build profile payload ---- */
+
   const buildProfilePayload = (userId, cleanEmail, fullName) => {
     const isClient = selectedRole === "Client";
     const isCounselor = selectedRole === "Counselor";
     const isAdmin = selectedRole === "Admin";
+
     const religion =
       formData.religion === "Other"
         ? formData.otherReligion.trim()
@@ -471,55 +624,75 @@ export default function SignupScreen() {
       payload.emergency_phone = formData.emergencyPhone.trim();
       payload.emergency_relationship = formData.emergencyRelationship.trim();
     }
+
     if (isCounselor) {
       payload.age = formData.age ? parseInt(formData.age, 10) : null;
+
       payload.gender = formData.gender;
+
       payload.years_of_experience = formData.yearsOfExperience
         ? parseInt(formData.yearsOfExperience, 10)
         : null;
-      const chipSpecs = formData.specializations;
-      const customSpecs = formData.customSpecializations
-        .map((s) => s.text.trim())
+
+      const chipSpecializations = formData.specializations;
+
+      const customSpecializations = formData.customSpecializations
+        .map((specialization) => specialization.text.trim())
         .filter(Boolean);
-      payload.specializations = [...new Set([...chipSpecs, ...customSpecs])];
+
+      payload.specializations = [
+        ...new Set([...chipSpecializations, ...customSpecializations]),
+      ];
+
       payload.about = formData.about.trim();
     }
+
     if (isAdmin) {
       payload.age = formData.age ? parseInt(formData.age, 10) : null;
+
       payload.about = formData.about.trim();
     }
+
     return payload;
   };
 
-  const handleSignupError = (err) => {
-    console.error("Signup error:", err); // for developers only
+  /* ---- signup error handling ---- */
+
+  const handleSignupError = (error) => {
+    console.error("Signup error:", error);
 
     const exists =
-      err?.name === "USER_EXISTS" ||
-      err?.code === "user_already_exists" ||
-      /already registered|already exists/i.test(err?.message || "");
+      error?.name === "USER_EXISTS" ||
+      error?.code === "user_already_exists" ||
+      /already registered|already exists/i.test(error?.message || "");
 
     if (exists) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(
         () => {},
       );
+
       goToStep(1, () => {
-        setErrors({ email: "An account with this email already exists." });
+        setErrors({
+          email: "An account with this email already exists.",
+        });
+
         setFormError({
           message:
             "Looks like you already have an account. Try signing in instead.",
           action: "login",
         });
       });
+
       return;
     }
 
-    const friendly = getFriendlyErrorMessage(err);
-    // errorHandler falls back to the raw message for unknown errors; never show that.
+    const friendly = getFriendlyErrorMessage(error);
+
     const message =
-      err?.name === "NO_USER_ID" || friendly === err?.message
+      error?.name === "NO_USER_ID" || friendly === error?.message
         ? `We couldn't finish creating your account. Please try again, or contact ${SUPPORT_EMAIL} if it continues.`
         : friendly;
+
     fail(
       {},
       {
@@ -529,24 +702,36 @@ export default function SignupScreen() {
     );
   };
 
+  /* ---- final signup ---- */
+
   const handleFinalSignup = async () => {
-    const pc = checkPassword(formData.password, {
+    const passwordCheck = checkPassword(formData.password, {
       email: formData.email,
       firstName: formData.firstName,
       middleName: formData.middleName,
       surname: formData.surname,
     });
-    if (!pc.valid) {
+
+    if (!passwordCheck.valid) {
       goToStep(1, () => {
-        setErrors({ password: pc.message });
-        setFormError({ message: pc.message });
+        setErrors({
+          password: passwordCheck.message,
+        });
+
+        setFormError({
+          message: passwordCheck.message,
+        });
       });
+
       return;
     }
+
     setLoading(true);
+
     const cleanEmail = formData.email.trim().toLowerCase();
+
     const fullName = [formData.firstName, formData.middleName, formData.surname]
-      .map((s) => s.trim())
+      .map((name) => name.trim())
       .filter(Boolean)
       .join(" ");
 
@@ -554,30 +739,40 @@ export default function SignupScreen() {
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: cleanEmail,
         password: formData.password,
-        options: { data: { full_name: fullName, role: selectedRole } },
+        options: {
+          data: {
+            full_name: fullName,
+            role: selectedRole,
+          },
+        },
       });
-      if (authError) throw authError;
+
+      if (authError) {
+        throw authError;
+      }
 
       if (
         authData?.user &&
         Array.isArray(authData.user.identities) &&
         authData.user.identities.length === 0
       ) {
-        const dup = new Error("User already registered");
-        dup.name = "USER_EXISTS";
-        throw dup;
+        const duplicateError = new Error("User already registered");
+        duplicateError.name = "USER_EXISTS";
+        throw duplicateError;
       }
 
       const userId = authData?.user?.id;
+
       if (!userId) {
-        const missing = new Error("No user id returned");
-        missing.name = "NO_USER_ID";
-        throw missing;
+        const missingUserError = new Error("No user id returned");
+        missingUserError.name = "NO_USER_ID";
+        throw missingUserError;
       }
 
       const { error: profileError } = await supabase
         .from("profiles")
         .insert([buildProfilePayload(userId, cleanEmail, fullName)]);
+
       if (profileError) {
         await supabase.auth.signOut().catch(() => {});
         throw profileError;
@@ -594,40 +789,51 @@ export default function SignupScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => {},
       );
+
       Keyboard.dismiss();
       setDone(true);
-    } catch (err) {
-      handleSignupError(err);
+    } catch (error) {
+      handleSignupError(error);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleNext = async () => {
-    if (loading || transitioning.current) return;
+  /* ---- continue to next step ---- */
 
-    const found = validateStep(step);
-    if (Object.keys(found).length) {
-      fail(found, "Please check the highlighted fields.");
+  const handleNext = async () => {
+    if (loading || transitioning.current) {
+      return;
+    }
+
+    const foundErrors = validateStep(step);
+
+    if (Object.keys(foundErrors).length > 0) {
+      fail(foundErrors, "Please check the highlighted fields.");
       return;
     }
 
     if (step === 1) {
       setLoading(true);
+
       try {
         const { leaked } = await isPasswordLeaked(formData.password);
+
         if (leaked) {
           fail({
             password:
               "This password has appeared in a known data breach. Please choose a different one.",
           });
+
           return;
         }
 
         await fetchWhitelistRole(formData.email);
+
         goToStep(2);
-      } catch (err) {
-        console.error("Whitelist check error:", err);
+      } catch (error) {
+        console.error("Whitelist check error:", error);
+
         fail(
           {},
           "We couldn't verify your email right now. Check your internet connection and try again.",
@@ -642,15 +848,24 @@ export default function SignupScreen() {
     }
   };
 
+  /* ---- back navigation ---- */
+
   const handleBack = () => {
-    if (step > 1) goToStep(step - 1);
-    else if (router.canGoBack()) router.back();
-    else router.replace("/(auth)/landing");
+    if (step > 1) {
+      goToStep(step - 1);
+    } else if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(auth)/landing");
+    }
   };
 
-  const goToLogin = () => router.replace("/(auth)/login");
+  const goToLogin = () => {
+    router.replace("/(auth)/login");
+  };
 
   /* ---- step content ---- */
+
   const isClient = selectedRole === "Client";
   const isCounselor = selectedRole === "Counselor";
 
@@ -673,12 +888,15 @@ export default function SignupScreen() {
     },
   };
 
+  /* ---- render current step ---- */
+
   const renderStep = () => {
-    let i = 0;
+    let itemIndex = 0;
+
     const item = (key, node) => (
       <Animated.View
         key={key}
-        entering={FadeInDown.delay(60 + i++ * 45).duration(350)}
+        entering={FadeInDown.delay(60 + itemIndex++ * 45).duration(350)}
         exiting={FadeOut.duration(150)}
         layout={LinearTransition.duration(250)}
       >
@@ -688,24 +906,25 @@ export default function SignupScreen() {
 
     const order = fieldOrder(step, selectedRole, formData.religion);
 
-    const textField = (name, label, icon, opts = {}) => {
-      const { filter, right, ...props } = opts;
+    const textField = (name, label, icon, options = {}) => {
+      const { filter, right, ...props } = options;
+
       const isLast = order[order.length - 1] === name;
+
       return item(
         name,
         <Field error={errors[name]}>
           <FloatingInput
-            inputRef={(r) => {
-              inputRefs.current[name] = r;
-            }}
             label={label}
             icon={icon}
             value={formData[name]}
-            onChangeText={(v) => updateField(name, filter ? filter(v) : v)}
+            onChangeText={(value) =>
+              updateField(name, filter ? filter(value) : value)
+            }
             error={!!errors[name]}
             editable={!loading}
             returnKeyType={isLast ? "done" : "next"}
-            onSubmitEditing={() => focusNext(name)}
+            onSubmitEditing={() => Keyboard.dismiss()}
             right={right}
             {...props}
           />
@@ -721,15 +940,21 @@ export default function SignupScreen() {
           required={required}
           options={options}
           value={formData[field]}
-          onChange={(v) => updateField(field, v)}
+          onChange={(value) => updateField(field, value)}
           error={errors[field]}
           disabled={loading}
         />,
       );
 
     const eye = (shown, toggle, extra = null) => (
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+        }}
+      >
         {extra}
+
         <Pressable
           onPress={toggle}
           hitSlop={10}
@@ -747,9 +972,13 @@ export default function SignupScreen() {
     );
 
     /* ---- Step 1 ---- */
+
     if (step === 1) {
       const matches = formData.confirmPassword.length > 0;
-      const ok = matches && formData.password === formData.confirmPassword;
+
+      const passwordsMatch =
+        matches && formData.password === formData.confirmPassword;
+
       return [
         textField("email", "Email address", "mail-outline", {
           keyboardType: "email-address",
@@ -758,13 +987,15 @@ export default function SignupScreen() {
           autoComplete: "email",
           textContentType: "emailAddress",
         }),
+
         textField("password", "Password", "lock-closed-outline", {
           secureTextEntry: !showPassword,
           autoCapitalize: "none",
           autoCorrect: false,
           textContentType: "newPassword",
-          right: eye(showPassword, () => setShowPassword((v) => !v)),
+          right: eye(showPassword, () => setShowPassword((value) => !value)),
         }),
+
         formData.password
           ? item(
               "strength",
@@ -774,6 +1005,7 @@ export default function SignupScreen() {
               />,
             )
           : null,
+
         textField(
           "confirmPassword",
           "Confirm password",
@@ -785,26 +1017,28 @@ export default function SignupScreen() {
             textContentType: "newPassword",
             right: eye(
               showConfirm,
-              () => setShowConfirm((v) => !v),
+              () => setShowConfirm((value) => !value),
               matches && (
                 <Animated.View
                   entering={FadeIn.duration(150)}
                   style={styles.matchIcon}
                 >
                   <Ionicons
-                    name={ok ? "checkmark-circle" : "close-circle"}
+                    name={passwordsMatch ? "checkmark-circle" : "close-circle"}
                     size={20}
-                    color={ok ? "#16A34A" : "#EF4444"}
+                    color={passwordsMatch ? "#16A34A" : "#EF4444"}
                   />
                 </Animated.View>
               ),
             ),
           },
         ),
+
         item(
           "login",
           <View style={styles.linkRow}>
             <Text style={styles.linkText}>Already have an account?</Text>
+
             <Pressable onPress={goToLogin} disabled={loading} hitSlop={8}>
               <Text style={styles.linkAccent}>Sign in</Text>
             </Pressable>
@@ -814,19 +1048,23 @@ export default function SignupScreen() {
     }
 
     /* ---- Step 2 ---- */
+
     if (step === 2) {
       const list = [
         textField("firstName", "First name", "person-outline", {
           autoCapitalize: "words",
           textContentType: "givenName",
         }),
+
         textField("middleName", "Middle name (optional)", "person-outline", {
           autoCapitalize: "words",
         }),
+
         textField("surname", "Surname", "person-outline", {
           autoCapitalize: "words",
           textContentType: "familyName",
         }),
+
         textField("phoneNo", "Phone number", "call-outline", {
           keyboardType: "phone-pad",
           filter: phoneChars,
@@ -853,11 +1091,13 @@ export default function SignupScreen() {
       if (isClient) {
         list.push(
           chips("gender", "Gender", GENDER_OPTIONS, "gender"),
+
           textField("age", "Age", "calendar-outline", {
             keyboardType: "number-pad",
             filter: digitsOnly,
             maxLength: 3,
           }),
+
           textField("county", "County of residence", "location-outline", {
             autoCapitalize: "words",
           }),
@@ -865,51 +1105,71 @@ export default function SignupScreen() {
       }
 
       if (isCounselor) {
-        const toggleSpec = (spec) => {
-          setFormData((prev) => {
-            const exists = prev.specializations.includes(spec);
+        const toggleSpec = (specification) => {
+          setFormData((previous) => {
+            const exists = previous.specializations.includes(specification);
+
             return {
-              ...prev,
+              ...previous,
               specializations: exists
-                ? prev.specializations.filter((s) => s !== spec)
-                : [...prev.specializations, spec],
+                ? previous.specializations.filter(
+                    (item) => item !== specification,
+                  )
+                : [...previous.specializations, specification],
             };
           });
-          if (errors.specializations)
-            setErrors((p) => ({ ...p, specializations: undefined }));
+
+          if (errors.specializations) {
+            setErrors((previous) => ({
+              ...previous,
+              specializations: undefined,
+            }));
+          }
         };
 
         const addCustomSpec = () => {
-          if (formData.customSpecializations.length >= 5) return;
+          if (formData.customSpecializations.length >= 5) {
+            return;
+          }
+
           Haptics.selectionAsync().catch(() => {});
+
           specCounter.current += 1;
+
           const id = specCounter.current;
-          setFormData((prev) => ({
-            ...prev,
+
+          setFormData((previous) => ({
+            ...previous,
             customSpecializations: [
-              ...prev.customSpecializations,
+              ...previous.customSpecializations,
               { id, text: "" },
             ],
           }));
         };
 
         const updateCustomSpec = (id, text) => {
-          setFormData((prev) => ({
-            ...prev,
-            customSpecializations: prev.customSpecializations.map((s) =>
-              s.id === id ? { ...s, text } : s,
+          setFormData((previous) => ({
+            ...previous,
+            customSpecializations: previous.customSpecializations.map(
+              (specialization) =>
+                specialization.id === id
+                  ? { ...specialization, text }
+                  : specialization,
             ),
           }));
         };
 
         const removeCustomSpec = (id) => {
           Haptics.selectionAsync().catch(() => {});
-          setFormData((prev) => ({
-            ...prev,
+
+          setFormData((previous) => ({
+            ...previous,
             customSpecializations:
-              prev.customSpecializations.length <= 1
+              previous.customSpecializations.length <= 1
                 ? [{ id: Date.now(), text: "" }]
-                : prev.customSpecializations.filter((s) => s.id !== id),
+                : previous.customSpecializations.filter(
+                    (specialization) => specialization.id !== id,
+                  ),
           }));
         };
 
@@ -917,6 +1177,7 @@ export default function SignupScreen() {
 
         list.push(
           chips("gender", "Gender", GENDER_OPTIONS, "gender"),
+
           textField(
             "yearsOfExperience",
             "Years of experience",
@@ -927,6 +1188,7 @@ export default function SignupScreen() {
               maxLength: 2,
             },
           ),
+
           item(
             "specs",
             <View>
@@ -936,16 +1198,18 @@ export default function SignupScreen() {
                   <Text style={styles.requiredStar}> *</Text>
                 </Text>
               </View>
+
               <View style={styles.chipsGrid}>
-                {COUNSELOR_SPECIALIZATIONS.map((spec) => (
+                {COUNSELOR_SPECIALIZATIONS.map((specification) => (
                   <SelectChip
-                    key={spec}
-                    label={spec}
-                    selected={formData.specializations.includes(spec)}
-                    onPress={() => toggleSpec(spec)}
+                    key={specification}
+                    label={specification}
+                    selected={formData.specializations.includes(specification)}
+                    onPress={() => toggleSpec(specification)}
                     disabled={loading}
                   />
                 ))}
+
                 <SelectChip
                   label="Other"
                   selected={hasOtherSelected}
@@ -963,6 +1227,7 @@ export default function SignupScreen() {
                     <Text style={[styles.groupLabel, { fontSize: 13 }]}>
                       Add other specializations
                     </Text>
+
                     <Pressable
                       onPress={addCustomSpec}
                       style={styles.addSpecButton}
@@ -973,44 +1238,50 @@ export default function SignupScreen() {
                         size={20}
                         color={ACCENT}
                       />
+
                       <Text style={styles.addSpecText}>Add field</Text>
                     </Pressable>
                   </View>
 
-                  {formData.customSpecializations.map((s, idx) => (
-                    <Animated.View
-                      key={s.id}
-                      entering={FadeInDown.duration(250)}
-                      exiting={FadeOutRight.duration(200)}
-                      layout={LinearTransition.duration(250)}
-                      style={styles.specRow}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <FloatingInput
-                          label={`Custom Specialization ${idx + 1}`}
-                          icon="ribbon-outline"
-                          value={s.text}
-                          onChangeText={(t) => updateCustomSpec(s.id, t)}
-                          editable={!loading}
-                          autoCapitalize="sentences"
-                        />
-                      </View>
-                      {formData.customSpecializations.length > 1 && (
-                        <Pressable
-                          onPress={() => removeCustomSpec(s.id)}
-                          style={styles.specRemove}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Remove custom specialization ${idx + 1}`}
-                        >
-                          <Ionicons
-                            name="trash-outline"
-                            size={20}
-                            color="#DC2626"
+                  {formData.customSpecializations.map(
+                    (specialization, index) => (
+                      <Animated.View
+                        key={specialization.id}
+                        entering={FadeInDown.duration(250)}
+                        exiting={FadeOutRight.duration(200)}
+                        layout={LinearTransition.duration(250)}
+                        style={styles.specRow}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <FloatingInput
+                            label={`Custom Specialization ${index + 1}`}
+                            icon="ribbon-outline"
+                            value={specialization.text}
+                            onChangeText={(value) =>
+                              updateCustomSpec(specialization.id, value)
+                            }
+                            editable={!loading}
+                            autoCapitalize="sentences"
                           />
-                        </Pressable>
-                      )}
-                    </Animated.View>
-                  ))}
+                        </View>
+
+                        {formData.customSpecializations.length > 1 && (
+                          <Pressable
+                            onPress={() => removeCustomSpec(specialization.id)}
+                            style={styles.specRemove}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove custom specialization ${index + 1}`}
+                          >
+                            <Ionicons
+                              name="trash-outline"
+                              size={20}
+                              color="#DC2626"
+                            />
+                          </Pressable>
+                        )}
+                      </Animated.View>
+                    ),
+                  )}
                 </Animated.View>
               )}
 
@@ -1026,11 +1297,14 @@ export default function SignupScreen() {
           ),
         );
       }
+
       return list;
     }
 
     /* ---- Step 3 ---- */
+
     const list = [];
+
     if (!isClient) {
       list.push(
         textField("age", "Age", "calendar-outline", {
@@ -1040,6 +1314,7 @@ export default function SignupScreen() {
         }),
       );
     }
+
     list.push(
       chips(
         "relationshipStatus",
@@ -1047,18 +1322,23 @@ export default function SignupScreen() {
         RELATIONSHIP_OPTIONS,
         "relationshipStatus",
       ),
+
       chips("religion", "Religion", RELIGION_OPTIONS, "religion"),
     );
+
     if (formData.religion === "Other") {
       list.push(
         textField(
           "otherReligion",
           "Specify your religion",
           "sparkles-outline",
-          { autoCapitalize: "words" },
+          {
+            autoCapitalize: "words",
+          },
         ),
       );
     }
+
     if (isClient) {
       list.push(
         textField("emergencyPhone", "Emergency contact phone", "call-outline", {
@@ -1066,6 +1346,7 @@ export default function SignupScreen() {
           filter: phoneChars,
           maxLength: 16,
         }),
+
         textField(
           "emergencyRelationship",
           "Their relationship to you (e.g. Parent)",
@@ -1074,6 +1355,7 @@ export default function SignupScreen() {
             autoCapitalize: "words",
           },
         ),
+
         item(
           "privacy",
           <View style={styles.noteRow}>
@@ -1083,10 +1365,11 @@ export default function SignupScreen() {
               color="#64748B"
               style={{ marginTop: 1 }}
             />
+
             <Text style={styles.noteText}>
-              Your emergency contact is only used if we're worried about your
-              safety. Your details are handled under Kenya's Data Protection
-              Act, 2019.
+              Your emergency contact is only used if we&apos;re worried about
+              your safety. Your details are handled under Kenya&apos;s Data
+              Protection Act, 2019.
             </Text>
           </View>,
         ),
@@ -1105,10 +1388,13 @@ export default function SignupScreen() {
         ),
       );
     }
+
     return list;
   };
 
   const bottomInset = (keyboardOpen ? 0 : insets.bottom) + 12;
+
+  /* ---------------------------------- UI ---------------------------------- */
 
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.root}>
@@ -1118,9 +1404,11 @@ export default function SignupScreen() {
         end={{ x: 0.8, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
+
       <AuroraBlobs width={width} height={height} />
 
-      {/* ---- Header: back, title, step count, animated stepper ---- */}
+      {/* ---- Header ---- */}
+
       <Animated.View style={[styles.header, headerStyle, sideInsets]}>
         <View style={[styles.headerRow, { marginTop: insets.top + 12 }]}>
           {done ? (
@@ -1137,12 +1425,14 @@ export default function SignupScreen() {
               <Ionicons name="arrow-back" size={20} color="#0F172A" />
             </Pressable>
           )}
+
           <Animated.Text
             entering={FadeInDown.duration(500)}
             style={styles.headerTitle}
           >
             {done ? "All done!" : "Create account"}
           </Animated.Text>
+
           <View style={styles.stepPill}>
             <Text style={styles.stepPillText}>{done ? "✓" : `${step}/3`}</Text>
           </View>
@@ -1151,12 +1441,15 @@ export default function SignupScreen() {
         <Animated.View style={stepperStyle}>
           <StepIndicator
             step={done ? 4 : step}
-            onStepPress={(n) => !done && !loading && n < step && goToStep(n)}
+            onStepPress={(number) =>
+              !done && !loading && number < step && goToStep(number)
+            }
           />
         </Animated.View>
       </Animated.View>
 
-      {/* ---- Sheet ---- */}
+      {/* ---- Main sheet ---- */}
+
       <Animated.View
         entering={SlideInDown.duration(700).springify().damping(20)}
         style={styles.sheet}
@@ -1183,6 +1476,7 @@ export default function SignupScreen() {
                 <Text style={[styles.stepTitle, isTablet && { fontSize: 30 }]}>
                   {META[step].title}
                 </Text>
+
                 <Text style={styles.stepSubtitle}>{META[step].subtitle}</Text>
 
                 {step > 1 && (
@@ -1195,6 +1489,7 @@ export default function SignupScreen() {
                       size={14}
                       color="#9A3412"
                     />
+
                     <Text style={styles.rolePillText}>
                       Signing up as {selectedRole}
                     </Text>
@@ -1209,8 +1504,10 @@ export default function SignupScreen() {
                     accessibilityRole="alert"
                   >
                     <Ionicons name="alert-circle" size={20} color="#DC2626" />
+
                     <View style={{ flex: 1 }}>
                       <Text style={styles.errorText}>{formError.message}</Text>
+
                       {formError.action === "login" && (
                         <Pressable onPress={goToLogin} hitSlop={8}>
                           <Text style={styles.errorAction}>
@@ -1218,6 +1515,7 @@ export default function SignupScreen() {
                           </Text>
                         </Pressable>
                       )}
+
                       {formError.action === "support" && (
                         <Pressable
                           onPress={() =>
@@ -1244,7 +1542,8 @@ export default function SignupScreen() {
           </View>
         </ScrollView>
 
-        {/* ---- Sticky footer, respects the navigation bar ---- */}
+        {/* ---- Sticky footer ---- */}
+
         {!done && (
           <View
             style={[styles.footer, sideInsets, { paddingBottom: bottomInset }]}
@@ -1264,6 +1563,7 @@ export default function SignupScreen() {
                   />
                 </Animated.View>
               )}
+
               <Animated.View
                 layout={LinearTransition.duration(250)}
                 style={styles.footerNext}

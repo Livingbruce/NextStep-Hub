@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -24,14 +24,9 @@ export default function Pricing() {
   const [isLoading, setIsLoading] = useState(true);
   const [lastSavedPrice, setLastSavedPrice] = useState("2500");
 
-  // Fetch the active price on load
-  useEffect(() => {
-    fetchActivePricing();
-  }, []);
-
-  const fetchActivePricing = async () => {
+  // Fetch the active price from Supabase.
+  const fetchActivePricing = useCallback(async () => {
     try {
-      setIsLoading(true);
       const { data, error } = await supabase
         .from("system_settings")
         .select("value")
@@ -40,9 +35,13 @@ export default function Pricing() {
 
       if (error && error.code !== "PGRST116") {
         console.error("Error fetching pricing:", error.message);
-      } else if (data?.value) {
+        return;
+      }
+
+      if (data?.value) {
         const fetchedPrice = data.value.amount.toString();
         const fetchedCurrency = data.value.currency || "KES";
+
         setPrice(fetchedPrice);
         setLastSavedPrice(fetchedPrice);
         setCurrency(fetchedCurrency);
@@ -52,7 +51,29 @@ export default function Pricing() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  // Fetch pricing when the screen mounts.
+  useEffect(() => {
+    let isActive = true;
+
+    const loadPricing = async () => {
+      try {
+        await fetchActivePricing();
+      } finally {
+        // The component may have unmounted while the request was running.
+        if (!isActive) {
+          return;
+        }
+      }
+    };
+
+    loadPricing();
+
+    return () => {
+      isActive = false;
+    };
+  }, [fetchActivePricing]);
 
   const handlePriceChange = (text) => {
     const numericValue = text.replace(/[^0-9]/g, "");
@@ -93,6 +114,7 @@ export default function Pricing() {
       if (error) throw error;
 
       setLastSavedPrice(price);
+
       Alert.alert(
         "Pricing Updated",
         `Appointment base fee updated to ${currency} ${Number(price).toLocaleString()}.`,
@@ -145,6 +167,7 @@ export default function Pricing() {
           {/* Input Section */}
           <View style={styles.section}>
             <Text style={styles.sectionHeader}>Set New Session Price</Text>
+
             <View style={styles.card}>
               <Text style={styles.inputLabel}>Price Per Appointment</Text>
 
@@ -152,6 +175,7 @@ export default function Pricing() {
                 <View style={styles.currencyBadge}>
                   <Text style={styles.currencyText}>{currency}</Text>
                 </View>
+
                 <TextInput
                   style={styles.input}
                   value={price}
@@ -167,6 +191,7 @@ export default function Pricing() {
               <Text style={styles.presetLabel}>
                 Quick Presets ({currency}):
               </Text>
+
               <View style={styles.presetRow}>
                 {PRESET_PRICES.map((val) => (
                   <TouchableOpacity

@@ -28,14 +28,8 @@ export default function Appointments() {
   const [expandedCardId, setExpandedCardId] = useState(null);
   const [expandedMonths, setExpandedMonths] = useState({});
 
-  useEffect(() => {
-    fetchAdminAppointments();
-  }, []);
-
-  const fetchAdminAppointments = async () => {
+  const fetchAdminAppointments = useCallback(async () => {
     try {
-      setLoading(true);
-
       const {
         data: { user },
         error: authError,
@@ -96,6 +90,7 @@ export default function Appointments() {
       }
 
       const reviewsByAppointment = {};
+
       (reviewsData || []).forEach((review) => {
         reviewsByAppointment[review.appointment_id] = review;
       });
@@ -104,6 +99,7 @@ export default function Appointments() {
         const clientObj = Array.isArray(app.client)
           ? app.client[0]
           : app.client;
+
         const counselorObj = Array.isArray(app.counselor)
           ? app.counselor[0]
           : app.counselor;
@@ -158,6 +154,7 @@ export default function Appointments() {
       });
     } catch (error) {
       console.error("Admin appointments catch error:", error);
+
       Alert.alert(
         "Fetch Failed",
         error?.message || "Unable to load system appointments.",
@@ -166,12 +163,18 @@ export default function Appointments() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    Promise.resolve().then(() => {
+      fetchAdminAppointments();
+    });
+  }, [fetchAdminAppointments]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     fetchAdminAppointments();
-  }, []);
+  }, [fetchAdminAppointments]);
 
   // Filter upcoming active appointments
   const upcomingAppointments = useMemo(() => {
@@ -180,8 +183,10 @@ export default function Appointments() {
     return appointments
       .filter((appointment) => {
         if (!appointment.dateTime) return false;
+
         const isFuture = new Date(appointment.dateTime) >= now;
         const isTerminal = TERMINAL_STATUSES.includes(appointment.rawStatus);
+
         return isFuture && !isTerminal;
       })
       .sort((a, b) => new Date(a.dateTime) - new Date(b.dateTime));
@@ -194,8 +199,10 @@ export default function Appointments() {
     const pastOrTerminalAppointments = appointments
       .filter((appointment) => {
         if (!appointment.dateTime) return false;
+
         const isPast = new Date(appointment.dateTime) < now;
         const isTerminal = TERMINAL_STATUSES.includes(appointment.rawStatus);
+
         return isPast || isTerminal;
       })
       .sort((a, b) => new Date(b.dateTime) - new Date(a.dateTime));
@@ -206,7 +213,9 @@ export default function Appointments() {
       const date = new Date(appointment.dateTime);
       const year = date.getFullYear().toString();
       const monthNumber = date.getMonth() + 1;
-      const monthName = date.toLocaleString("en-US", { month: "long" });
+      const monthName = date.toLocaleString("en-US", {
+        month: "long",
+      });
 
       if (!archive[year]) {
         archive[year] = {};
@@ -232,6 +241,7 @@ export default function Appointments() {
 
   const toggleMonthExpand = (key) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+
     setExpandedMonths((previous) => ({
       ...previous,
       [key]: !previous[key],
@@ -327,6 +337,7 @@ export default function Appointments() {
 
             <View style={styles.reviewBox}>
               <Text style={styles.boxTitle}>Client Review</Text>
+
               {item.clientReview ? (
                 <View>
                   <View style={styles.ratingRow}>
@@ -343,8 +354,11 @@ export default function Appointments() {
                       />
                     ))}
                   </View>
+
                   <Text style={styles.boxContent}>
-                    "{item.clientReview.comment || "No written review text."}"
+                    &ldquo;
+                    {item.clientReview.comment || "No written review text."}
+                    &rdquo;
                   </Text>
                 </View>
               ) : (
@@ -374,6 +388,7 @@ export default function Appointments() {
       >
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Appointments</Text>
+
           <Text style={styles.headerSubtitle}>
             Manage system-wide schedules, counselor logs, and client feedback
           </Text>
@@ -390,6 +405,7 @@ export default function Appointments() {
             <View style={styles.sectionContainer}>
               <View style={styles.sectionHeaderRow}>
                 <Ionicons name="calendar" size={20} color="#1E3A8A" />
+
                 <Text style={styles.sectionTitle}>
                   Upcoming Appointments ({upcomingAppointments.length})
                 </Text>
@@ -409,6 +425,7 @@ export default function Appointments() {
             <View style={styles.sectionContainer}>
               <View style={styles.sectionHeaderRow}>
                 <Ionicons name="archive-outline" size={20} color="#1E3A8A" />
+
                 <Text style={styles.sectionTitle}>Strategic Archive</Text>
               </View>
 
@@ -425,6 +442,7 @@ export default function Appointments() {
                       {sortedMonths.map((monthNum) => {
                         const monthKey = `${year}-${monthNum}`;
                         const isMonthOpen = !!expandedMonths[monthKey];
+
                         const { monthName, appointments: monthAppointments } =
                           archiveGrouped[year][monthNum];
 

@@ -104,10 +104,15 @@ function Ctrl({ icon, label, on, onPress }) {
 }
 
 function SpeakerPanel({ programId }) {
-  const [rows, setRows] = useState([]);
+  const [panelData, setPanelData] = useState({
+    programId: null,
+    rows: [],
+  });
 
-  const load = useCallback(async () => {
-    if (!programId) return;
+  const rows = panelData.programId === programId ? panelData.rows : [];
+
+  const fetchRows = useCallback(async () => {
+    if (!programId) return [];
 
     const { data, error } = await supabase
       .from("program_participants")
@@ -118,16 +123,29 @@ function SpeakerPanel({ programId }) {
 
     if (error) {
       console.warn("Could not load program attendees:", error.message);
-      return;
+      return [];
     }
 
-    setRows(data || []);
+    return data || [];
   }, [programId]);
 
   useEffect(() => {
-    load();
-
     if (!programId) return;
+
+    let active = true;
+
+    const updateRows = () => {
+      fetchRows().then((data) => {
+        if (active) {
+          setPanelData({
+            programId,
+            rows: data,
+          });
+        }
+      });
+    };
+
+    updateRows();
 
     const ch = supabase
       .channel(`panel-${programId}`)
@@ -139,14 +157,15 @@ function SpeakerPanel({ programId }) {
           table: "program_participants",
           filter: `program_id=eq.${programId}`,
         },
-        load,
+        updateRows,
       )
       .subscribe();
 
     return () => {
+      active = false;
       supabase.removeChannel(ch);
     };
-  }, [programId, load]);
+  }, [programId, fetchRows]);
 
   const toggle = async (r) => {
     const { error } = await supabase.rpc("set_can_speak", {
@@ -262,13 +281,43 @@ export default function CallModal() {
 
   const timer = useCallTimer(startedAt);
 
-  const [notesOpen, setNotesOpen] = useState(false);
-  const [notes, setNotes] = useState("");
+  const [notesState, setNotesState] = useState({
+    sessionKey: null,
+    notes: "",
+    open: false,
+  });
 
-  useEffect(() => {
-    setNotes(session?.initialNotes || "");
-    setNotesOpen(false);
-  }, [session?.appointmentId, session?.roomId]);
+  const currentSessionKey = session
+    ? `${session.appointmentId || ""}-${session.roomId || ""}`
+    : null;
+
+  const currentNotesState =
+    notesState.sessionKey === currentSessionKey
+      ? notesState
+      : {
+          sessionKey: currentSessionKey,
+          notes: session?.initialNotes || "",
+          open: false,
+        };
+
+  const notes = currentNotesState.notes;
+  const notesOpen = currentNotesState.open;
+
+  const setNotes = (value) => {
+    setNotesState({
+      sessionKey: currentSessionKey,
+      notes: value,
+      open: currentNotesState.open,
+    });
+  };
+
+  const toggleNotes = () => {
+    setNotesState({
+      sessionKey: currentSessionKey,
+      notes: currentNotesState.notes,
+      open: !currentNotesState.open,
+    });
+  };
 
   if (!session) return null;
 
@@ -543,10 +592,7 @@ export default function CallModal() {
                   </Animated.View>
                 )}
 
-                <PressableScale
-                  style={cs.notesToggle}
-                  onPress={() => setNotesOpen((v) => !v)}
-                >
+                <PressableScale style={cs.notesToggle} onPress={toggleNotes}>
                   <Ionicons
                     name="document-text-outline"
                     size={15}

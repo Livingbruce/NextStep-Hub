@@ -582,15 +582,15 @@ function Body({ program, saving, onClose, onSubmit }) {
         {locationType === "in_app_video" && (
           <Text style={cp.helper}>
             Clients join a video session inside the app. They can join late
-            while you're live, until you end the room or the day's end time
-            passes.
+            while you&apos;re live, until you end the room or the day&apos;s end
+            time passes.
           </Text>
         )}
         {locationType === "in_app_audio" && (
           <Text style={cp.helper}>
             Clients join an audio-only session inside the app. They can join
-            late while you're live, until you end the room or the day's end time
-            passes.
+            late while you&apos;re live, until you end the room or the
+            day&apos;s end time passes.
           </Text>
         )}
 

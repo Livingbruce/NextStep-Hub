@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Image, Modal, Text, View } from "react-native";
 
@@ -11,14 +11,12 @@ import Animated, {
 
 import { pg } from "../../../styles/(client)/programsUi";
 
-import * as TimetableModule from "../../counselor/programs/Timetable";
+import Timetable from "../../counselor/programs/Timetable";
 
 import { totalDays } from "../../counselor/programs/schedule";
 
 import PressableScale from "../appointments/PressableScale";
 import { formatWhen, relativeLabel } from "../home/time";
-
-const Timetable = TimetableModule.Timetable || TimetableModule.default;
 
 const LOCATION = {
   physical: {
@@ -50,6 +48,22 @@ export default function EnrolledCard({
 }) {
   const [modalVisible, setModalVisible] = useState(false);
   const [showTable, setShowTable] = useState(false);
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    const initialTimer = setTimeout(() => {
+      setNow(Date.now());
+    }, 0);
+
+    const clockTimer = setInterval(() => {
+      setNow(Date.now());
+    }, 60000);
+
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(clockTimer);
+    };
+  }, []);
 
   const loc = LOCATION[program.location_type] || LOCATION.physical;
 
@@ -196,9 +210,7 @@ export default function EnrolledCard({
                 </Text>
               </PressableScale>
 
-              {showTable && Timetable && (
-                <Timetable program={program} accent="#936D9A" />
-              )}
+              {showTable && <Timetable program={program} accent="#936D9A" />}
             </>
           )}
 
@@ -213,7 +225,9 @@ export default function EnrolledCard({
             ) : (
               <View style={pg.whenChip}>
                 <Text style={pg.whenText}>
-                  {relativeLabel(program.starts_at, Date.now())}
+                  {now > 0
+                    ? relativeLabel(program.starts_at, now)
+                    : formatWhen(program.starts_at)}
                 </Text>
               </View>
             )}

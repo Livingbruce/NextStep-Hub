@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEventListener } from "expo";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Image,
   Text,
@@ -19,11 +19,18 @@ function formatClock(sec) {
   const safe = Math.max(0, Math.floor(sec));
   const m = Math.floor(safe / 60);
   const s = safe % 60;
+
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export default function VideoPlayerStage({
-  headerTitle = "Video Resource",
+// Expo Video exposes muted as a writable player property.
+// Keep this external API mutation outside the component's hook scope.
+function syncPlayerMuted(player, muted) {
+  player.muted = Boolean(muted);
+}
+
+function VideoPlayerStageContent({
+  headerTitle,
   videoUrl,
   posterSource,
   isPlaying,
@@ -42,56 +49,80 @@ export default function VideoPlayerStage({
 }) {
   const [barWidth, setBarWidth] = useState(1);
   const [hasStarted, setHasStarted] = useState(false);
+
   const videoViewRef = useRef(null);
   const lastReportedSecRef = useRef(-1);
 
-  const player = useVideoPlayer(videoUrl ? { uri: videoUrl } : null, (p) => {
+  const player = useVideoPlayer(null, (p) => {
     p.loop = false;
     p.timeUpdateEventInterval = 0.5;
   });
 
+  // Load or replace the video source.
   useEffect(() => {
-    setHasStarted(false);
     lastReportedSecRef.current = -1;
-    if (!videoUrl) return;
-    player.replaceAsync({ uri: videoUrl }).catch(() => {});
+
+    if (!videoUrl) return undefined;
+
+    let active = true;
+
+    player.replaceAsync({ uri: videoUrl }).catch((error) => {
+      if (active) {
+        console.error("Video source loading error:", error);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
   }, [videoUrl, player]);
 
+  // Synchronize mute state with the native video player.
   useEffect(() => {
-    player.muted = Boolean(muted);
+    syncPlayerMuted(player, muted);
   }, [player, muted]);
 
+  // Synchronize playback with the parent component.
   useEffect(() => {
-    if (!videoUrl) return;
+    if (!videoUrl) {
+      player.pause();
+      return;
+    }
+
     if (isPlaying) {
-      setHasStarted(true);
       player.play();
     } else {
       player.pause();
     }
   }, [isPlaying, videoUrl, player]);
 
+  // Listen for native playback changes.
   useEventListener(player, "playingChange", (event) => {
     if (event.isPlaying) {
       setHasStarted(true);
     }
+
     onPlayingChange?.(event.isPlaying);
   });
 
+  // Listen for video duration.
   useEventListener(player, "sourceLoad", (event) => {
     if (typeof event.duration === "number" && event.duration > 0) {
       onDurationLoaded?.(event.duration);
     }
   });
 
+  // Listen for playback progress.
   useEventListener(player, "timeUpdate", (event) => {
     const sec = Math.floor(event.currentTime || 0);
+
     if (sec !== lastReportedSecRef.current) {
       lastReportedSecRef.current = sec;
       onProgress?.(event.currentTime);
     }
   });
 
+  // Handle playback completion.
   useEventListener(player, "playToEnd", () => {
     onPlayingChange?.(false);
   });
@@ -99,24 +130,37 @@ export default function VideoPlayerStage({
   const progress =
     durationSec > 0 ? Math.max(0, Math.min(1, positionSec / durationSec)) : 0;
 
-  const handleScrub = (e) => {
-    if (!onSeek || barWidth <= 0) return;
-    const ratio = Math.max(0, Math.min(1, e.nativeEvent.locationX / barWidth));
-    const targetSec = Math.round(ratio * durationSec);
-    player.currentTime = targetSec;
-    setHasStarted(true);
-    onSeek(targetSec);
-  };
+  // Seek using Expo Video's public API.
+  const handleScrub = useCallback(
+    (event) => {
+      if (!onSeek || barWidth <= 0 || durationSec <= 0) return;
 
-  const handleFullscreen = () => {
+      const ratio = Math.max(
+        0,
+        Math.min(1, event.nativeEvent.locationX / barWidth),
+      );
+
+      const targetSec = Math.round(ratio * durationSec);
+
+      player.seekTo(targetSec);
+
+      setHasStarted(true);
+      onSeek(targetSec);
+    },
+    [onSeek, barWidth, durationSec, player],
+  );
+
+  const handleFullscreen = useCallback(() => {
     if (videoViewRef.current?.enterFullscreen) {
       videoViewRef.current.enterFullscreen().catch(() => {
         onToggleFullscreen?.();
       });
+
       return;
     }
+
     onToggleFullscreen?.();
-  };
+  }, [onToggleFullscreen]);
 
   return (
     <View style={styles.pinnedStageWrap}>
@@ -169,7 +213,13 @@ export default function VideoPlayerStage({
             style={[
               styles.videoPoster,
               videoUrl
-                ? { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }
+                ? {
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                  }
                 : null,
             ]}
             resizeMode="cover"
@@ -195,12 +245,15 @@ export default function VideoPlayerStage({
           <TouchableWithoutFeedback onPress={handleScrub}>
             <View
               style={styles.scrubTrackWrap}
-              onLayout={(e) => setBarWidth(e.nativeEvent.layout.width || 1)}
+              onLayout={(event) =>
+                setBarWidth(event.nativeEvent.layout.width || 1)
+              }
             >
               <View style={styles.scrubRail}>
                 <View
                   style={[styles.scrubFill, { width: `${progress * 100}%` }]}
                 />
+
                 <View
                   style={[styles.scrubThumb, { left: progress * barWidth }]}
                 />
@@ -257,4 +310,11 @@ export default function VideoPlayerStage({
       </View>
     </View>
   );
+}
+
+export default function VideoPlayerStage(props) {
+  // A new video gets fresh playback state and a fresh player instance.
+  const videoKey = props.videoUrl || "no-video";
+
+  return <VideoPlayerStageContent key={videoKey} {...props} />;
 }

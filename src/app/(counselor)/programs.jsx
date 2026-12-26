@@ -92,6 +92,8 @@ export default function Programs() {
   const join = useJoinSession();
   const { user } = useAuth();
 
+  const userId = user?.id;
+
   const [programs, setPrograms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -107,49 +109,69 @@ export default function Programs() {
   const buzz = (type) => Haptics.notificationAsync(type).catch(() => {});
 
   const fetchPrograms = useCallback(async () => {
-    try {
-      const { data, error } = await supabase
-        .from("programs")
-        .select(
-          `
-          *,
-          program_moderators (
+    const { data, error } = await supabase
+      .from("programs")
+      .select(
+        `
+        *,
+        program_moderators (
+          id,
+          full_name,
+          email,
+          phone_no
+        ),
+        program_participants (
+          id,
+          status,
+          role,
+          client:profiles!program_participants_client_id_fkey (
             id,
             full_name,
+            first_name,
+            surname,
             email,
-            phone_no
-          ),
-          program_participants (
-            id,
-            status,
-            role,
-            client:profiles!program_participants_client_id_fkey (
-              id,
-              full_name,
-              first_name,
-              surname,
-              email,
-              phone_no,
-              county
-            )
+            phone_no,
+            county
           )
-        `,
         )
-        .order("starts_at", { ascending: true });
-      if (error) throw error;
+      `,
+      )
+      .order("starts_at", { ascending: true });
 
-      if (user?.id) {
-        const { data: inv } = await supabase
-          .from("program_participants")
-          .select("program_id")
-          .eq("client_id", user.id)
-          .eq("role", "invigilator");
-        setInvigilating(new Set((inv || []).map((r) => r.program_id)));
-      }
+    if (error) throw error;
 
-      setPrograms((data || []).map(mapProgram));
+    let invigilatingIds = [];
+
+    if (userId) {
+      const { data: inv, error: invError } = await supabase
+        .from("program_participants")
+        .select("program_id")
+        .eq("client_id", userId)
+        .eq("role", "invigilator");
+
+      if (invError) throw invError;
+
+      invigilatingIds = (inv || []).map((r) => r.program_id);
+    }
+
+    return {
+      programs: (data || []).map(mapProgram),
+      invigilating: new Set(invigilatingIds),
+    };
+  }, [userId]);
+
+  const applyProgramsResult = useCallback((result) => {
+    setPrograms(result.programs);
+    setInvigilating(result.invigilating);
+  }, []);
+
+  const refreshPrograms = useCallback(async () => {
+    try {
+      const result = await fetchPrograms();
+      applyProgramsResult(result);
     } catch (error) {
       console.error("Fetch programs error:", error);
+
       Alert.alert(
         "Couldn't load programs",
         error?.message || "Pull down to try again.",
@@ -158,13 +180,43 @@ export default function Programs() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user?.id]);
+  }, [fetchPrograms, applyProgramsResult]);
+
+  useEffect(() => {
+    let active = true;
+
+    fetchPrograms()
+      .then((result) => {
+        if (active) {
+          applyProgramsResult(result);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          console.error("Fetch programs error:", error);
+
+          Alert.alert(
+            "Couldn't load programs",
+            error?.message || "Pull down to try again.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchPrograms, applyProgramsResult]);
 
   useEffect(() => {
     fetchPrograms();
   }, [fetchPrograms]);
 
-  useProgramSync(user?.id, fetchPrograms);
+  useProgramSync(userId, refreshPrograms);
 
   useEffect(() => {
     const ch = supabase
@@ -185,7 +237,7 @@ export default function Programs() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchPrograms();
+    refreshPrograms();
   };
 
   const mine = useMemo(
@@ -434,7 +486,7 @@ export default function Programs() {
       buzz(Haptics.NotificationFeedbackType.Success);
 
       setFormOpen(false);
-      await fetchPrograms();
+      await refreshPrograms();
 
       if (unmatched.length) {
         Alert.alert(
@@ -445,7 +497,8 @@ export default function Programs() {
     } catch (error) {
       console.error("Save program error:", error);
 
-      buzz(Haptics.NotificationFeedbackType.Error);
+      buzz(Haptics.NotificationFeedbackType.Success);
+      refreshPrograms();
 
       Alert.alert(
         "Save failed",
@@ -554,7 +607,7 @@ export default function Programs() {
                 throw new Error("Could not remove this participant.");
               }
 
-              fetchPrograms();
+              refreshPrograms();
             } catch (error) {
               Alert.alert(
                 "Remove failed",

@@ -3,7 +3,7 @@ import notifee, {
   AndroidImportance,
   AndroidVisibility,
   EventType,
-} from "@notifee/react-native";
+} from "react-native-notify-kit";
 
 import Constants from "expo-constants";
 import * as Device from "expo-device";

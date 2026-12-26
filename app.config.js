@@ -1,14 +1,17 @@
 import appJson from "./app.json";
 
-const expo = appJson.expo;
+export default ({ config }) => {
+  const expo = appJson.expo;
 
-export default {
-  ...expo,
+  return {
+    ...config,
+    ...expo,
 
-  android: {
-    ...expo.android,
+    android: {
+      ...expo.android,
 
-    googleServicesFile:
-      process.env.GOOGLE_SERVICES_JSON || "./google-services.json",
-  },
+      googleServicesFile:
+        process.env.GOOGLE_SERVICES_JSON || "./google-services.json",
+    },
+  };
 };

@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Image, Modal, Text, View } from "react-native";
 import Animated, {
   FadeInDown,
@@ -53,15 +53,22 @@ export default function CounselorProgramCard({
 }) {
   const [modalVisible, setModalVisible] = useState(false);
 
+  const [now, setNow] = useState(null);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNow(Date.now());
+    }, 60_000);
+
+    return () => clearInterval(interval);
+  }, []);
+
   const [showTable, setShowTable] = useState(false);
   const multiDay = (program.totalDays || 1) > 1;
   const slots = getSlots(program);
 
   const date = new Date(program.startsAt);
   const loc = LOCATION_TYPES.find((l) => l.value === program.locationType);
-  const attended = program.participants.filter(
-    (p) => p.status === "Participated",
-  ).length;
 
   const inApp = ["in_app_video", "in_app_audio"].includes(program.locationType);
 
@@ -125,9 +132,9 @@ export default function CounselorProgramCard({
           <View style={cp.pill}>
             <Ionicons name="time-outline" size={13} color="#64748B" />
             <Text style={cp.pillText}>
-              {past
+              {past || now === null
                 ? formatWhen(program.startsAt)
-                : `${formatWhen(program.startsAt)} · ${relativeLabel(program.startsAt, Date.now())}`}
+                : `${formatWhen(program.startsAt)} · ${relativeLabel(program.startsAt, now)}`}
             </Text>
           </View>
 

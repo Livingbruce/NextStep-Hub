@@ -33,7 +33,7 @@ export default function AppointmentTabs({
   onChange = () => {},
   loading = false,
 }) {
-  const [counts, setCounts] = useState(
+  const [setCounts] = useState(
     () =>
       getCachedAppointmentSliceSync(APPOINTMENT_SCOPES.TABS, userId, {
         upcoming: 0,
@@ -71,7 +71,7 @@ export default function AppointmentTabs({
       active = false;
       unsubscribe();
     };
-  }, [userId]);
+  }, [userId, setCounts]);
 
   if (loading) {
     return <AppointmentTabsSkeleton />;

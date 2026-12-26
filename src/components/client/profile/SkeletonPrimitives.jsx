@@ -15,14 +15,25 @@ export function useShimmerProgress() {
   const progress = useSharedValue(0);
 
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion) {
+      progress.set(0);
+      return;
+    }
+
     progress.set(
       withRepeat(
-        withTiming(1, { duration: 1300, easing: Easing.inOut(Easing.quad) }),
+        withTiming(1, {
+          duration: 1300,
+          easing: Easing.inOut(Easing.quad),
+        }),
         -1,
         false,
       ),
     );
+
+    return () => {
+      progress.set(0);
+    };
   }, [reduceMotion, progress]);
 
   return progress;
@@ -36,7 +47,8 @@ export function SkeletonBlock({
   progress: externalProgress,
 }) {
   const localProgress = useShimmerProgress();
-  const progress = externalProgress || localProgress;
+  const progress = externalProgress ?? localProgress;
+
   return (
     <Box
       progress={progress}
@@ -54,6 +66,7 @@ export function SectionErrorCard({
   style,
 }) {
   if (!onRetry) return null;
+
   return (
     <View
       style={[
@@ -81,13 +94,56 @@ export function SectionErrorCard({
               backgroundColor: PROFILE_PALETTE.amber,
             }}
           />
-          <Box
-            progress={useShimmerProgress()}
-            width={0}
-            height={0}
-            style={{ display: "none" }}
+
+          <View style={{ flex: 1 }}>
+            <View
+              style={{
+                height: 14,
+                justifyContent: "center",
+              }}
+            >
+              <View
+                style={{
+                  height: 14,
+                  width: "75%",
+                  borderRadius: 4,
+                  backgroundColor: PROFILE_PALETTE.border,
+                }}
+              />
+            </View>
+          </View>
+        </View>
+
+        <View style={{ marginTop: 6 }}>
+          <View
+            style={{
+              height: 12,
+              width: "90%",
+              borderRadius: 4,
+              backgroundColor: PROFILE_PALETTE.border,
+            }}
           />
         </View>
+      </View>
+
+      <View
+        style={{
+          width: 64,
+          height: 34,
+          borderRadius: 10,
+          backgroundColor: PROFILE_PALETTE.teal,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <View
+          style={{
+            width: 30,
+            height: 5,
+            borderRadius: 4,
+            backgroundColor: PROFILE_PALETTE.surface,
+          }}
+        />
       </View>
     </View>
   );
