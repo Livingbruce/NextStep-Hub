@@ -169,16 +169,14 @@ function detectMissedBy(apt) {
   const role = String(apt?.action_by_role || "").toLowerCase();
   const reason = String(apt?.action_reason || "").toLowerCase();
 
-  if (status === "cancelled_by_counselor") return "counselor";
-  if (status === "cancelled_by_client") return "client";
-
   if (
     status === "no_show" ||
     status === "missed" ||
     status === "not_attended"
   ) {
-    if (role === "counselor" || reason.includes("counselor"))
+    if (role === "counselor" || reason.includes("counselor")) {
       return "counselor";
+    }
     return "client";
   }
 
@@ -203,19 +201,28 @@ function classifyAppointment(apt, nowMs = Date.now()) {
   if (COMPLETED_STATUSES.has(rawStatus)) {
     return {
       variant: "completed",
-      isMissed: Boolean(missedBy),
-      missedBy,
+      isMissed: false,
+      missedBy: null,
+    };
+  }
+
+  if (
+    rawStatus === "cancelled_by_client" ||
+    rawStatus === "cancelled_by_counselor" ||
+    rawStatus === "cancelled"
+  ) {
+    return {
+      variant: "canceled",
+      isMissed: false,
+      missedBy: null,
     };
   }
 
   if (CANCELED_STATUSES.has(rawStatus)) {
-    if (missedBy === "counselor") {
-      return { variant: "completed", isMissed: true, missedBy: "counselor" };
-    }
     return {
       variant: "canceled",
-      isMissed: missedBy === "client",
-      missedBy: missedBy === "client" ? "client" : null,
+      isMissed: true,
+      missedBy: missedBy || "client",
     };
   }
 
@@ -225,10 +232,11 @@ function classifyAppointment(apt, nowMs = Date.now()) {
 
   if (!Number.isNaN(endMs) && nowMs > endMs + PAST_GRACE_MS) {
     const inferredMissedBy = roleIsClient(apt) ? "client" : "counselor";
-    if (inferredMissedBy === "client") {
-      return { variant: "canceled", isMissed: true, missedBy: "client" };
-    }
-    return { variant: "completed", isMissed: true, missedBy: "counselor" };
+    return {
+      variant: "canceled",
+      isMissed: true,
+      missedBy: inferredMissedBy,
+    };
   }
 
   return { variant: "upcoming", isMissed: false, missedBy: null };

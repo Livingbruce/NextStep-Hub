@@ -32,6 +32,14 @@ function getInitials(name = "Counselor") {
 }
 
 function getStatusMeta(variant, isMissed = false) {
+  if (variant === "canceled") {
+    return {
+      label: "Canceled",
+      badgeStyle: styles.statusBadgeCanceled,
+      textStyle: styles.statusTextCanceled,
+    };
+  }
+
   if (isMissed) {
     return {
       label: "Missed",
@@ -45,14 +53,6 @@ function getStatusMeta(variant, isMissed = false) {
       label: "Completed",
       badgeStyle: styles.statusBadgeCompleted,
       textStyle: styles.statusTextCompleted,
-    };
-  }
-
-  if (variant === "canceled") {
-    return {
-      label: "Canceled",
-      badgeStyle: styles.statusBadgeCanceled,
-      textStyle: styles.statusTextCanceled,
     };
   }
 
