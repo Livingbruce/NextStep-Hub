@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { Text, TouchableOpacity, View } from "react-native";
+
 import {
   APPOINTMENT_SCOPES,
   getCachedAppointmentSliceSync,
   readCachedAppointmentSliceAsync,
   subscribeAppointmentScope,
 } from "../../../../libs/appointmentsSync";
+
 import { tabStyles as styles } from "../../../styles/(client)/appointments/Appointments";
+
 import Skeleton from "../home/Skeleton";
 
 export const APPOINTMENT_TABS = [
@@ -14,6 +17,12 @@ export const APPOINTMENT_TABS = [
   { key: "completed", label: "Completed" },
   { key: "canceled", label: "Canceled" },
 ];
+
+const EMPTY_COUNTS = {
+  upcoming: 0,
+  completed: 0,
+  canceled: 0,
+};
 
 export function AppointmentTabsSkeleton() {
   return (
@@ -33,45 +42,67 @@ export default function AppointmentTabs({
   onChange = () => {},
   loading = false,
 }) {
-  const [setCounts] = useState(
+  // Read the cached counts immediately.
+  // The first array position is intentionally unused.
+  const [, setCounts] = useState(
     () =>
-      getCachedAppointmentSliceSync(APPOINTMENT_SCOPES.TABS, userId, {
-        upcoming: 0,
-        completed: 0,
-        canceled: 0,
-      }).data,
+      getCachedAppointmentSliceSync(
+        APPOINTMENT_SCOPES.TABS,
+        userId,
+        EMPTY_COUNTS,
+      ).data,
   );
 
   useEffect(() => {
     let active = true;
 
-    readCachedAppointmentSliceAsync(APPOINTMENT_SCOPES.TABS, userId, {
-      upcoming: 0,
-      completed: 0,
-      canceled: 0,
-    }).then((res) => {
-      if (active && res?.data) {
-        setCounts(res.data);
-      }
-    });
+    // Load the latest cached appointment counts asynchronously.
+    readCachedAppointmentSliceAsync(
+      APPOINTMENT_SCOPES.TABS,
+      userId,
+      EMPTY_COUNTS,
+    )
+      .then((res) => {
+        if (!active || !res?.data) {
+          return;
+        }
 
+        setCounts(res.data);
+      })
+      .catch((error) => {
+        console.error(
+          "[AppointmentTabs] Failed to read cached appointment counts:",
+          error,
+        );
+      });
+
+    // Subscribe to appointment count updates.
     const unsubscribe = subscribeAppointmentScope(
       APPOINTMENT_SCOPES.TABS,
       (payload) => {
-        if (!active) return;
-        if (!userId || !payload?.userId || payload.userId === userId) {
-          if (payload?.data) {
-            setCounts(payload.data);
-          }
+        if (!active) {
+          return;
+        }
+
+        // Ignore updates belonging to another user.
+        if (userId && payload?.userId && payload.userId !== userId) {
+          return;
+        }
+
+        if (payload?.data) {
+          setCounts(payload.data);
         }
       },
     );
 
     return () => {
       active = false;
-      unsubscribe();
+
+      if (typeof unsubscribe === "function") {
+        unsubscribe();
+      }
     };
-  }, [userId, setCounts]);
+  }, [userId]);
 
   if (loading) {
     return <AppointmentTabsSkeleton />;
@@ -82,6 +113,7 @@ export default function AppointmentTabs({
       <View style={styles.tabRow} accessibilityRole="tablist">
         {APPOINTMENT_TABS.map((tab) => {
           const isActive = activeTab === tab.key;
+
           return (
             <TouchableOpacity
               key={tab.key}
@@ -89,7 +121,9 @@ export default function AppointmentTabs({
               onPress={() => onChange(tab.key)}
               activeOpacity={0.82}
               accessibilityRole="tab"
-              accessibilityState={{ selected: isActive }}
+              accessibilityState={{
+                selected: isActive,
+              }}
               accessibilityLabel={tab.label}
               testID={`tab-${tab.key}`}
             >
