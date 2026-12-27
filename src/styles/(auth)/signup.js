@@ -1,7 +1,21 @@
 import { StyleSheet } from "react-native";
 
-export const ACCENT = "#F05A2B";
-export const INK = "#0F172A";
+export const SIGNUP_PALETTE = {
+  mainBg: "#F7F8FA",
+  cardBg: "#FBF9F6",
+  support: "#2D264B",
+  mutedText: "#5A5475",
+  accent: "#2E7D6B",
+  accentSoft: "#E5F2EE",
+  avatarTint: "#E5F2EE",
+  iconCircleBg: "#FFFFFF",
+  border: "#E6E2DA",
+  dotAlert: "#D97706",
+  gradient: ["#3D9A84", "#2E7D6B", "#1F5C4E"],
+};
+
+export const ACCENT = SIGNUP_PALETTE.accent;
+export const INK = SIGNUP_PALETTE.support;
 
 export const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: ACCENT },
@@ -17,7 +31,9 @@ export const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.92)",
+    backgroundColor: SIGNUP_PALETTE.iconCircleBg,
+    borderWidth: 1,
+    borderColor: SIGNUP_PALETTE.border,
     alignItems: "center",
     justifyContent: "center",
     shadowColor: INK,
@@ -30,7 +46,7 @@ export const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 20,
     fontWeight: "900",
-    color: INK,
+    color: SIGNUP_PALETTE.iconCircleBg,
     letterSpacing: -0.4,
   },
   stepPill: {
@@ -38,11 +54,15 @@ export const styles = StyleSheet.create({
     height: 28,
     paddingHorizontal: 10,
     borderRadius: 14,
-    backgroundColor: "rgba(15,23,42,0.16)",
+    backgroundColor: "rgba(255,255,255,0.2)",
     alignItems: "center",
     justifyContent: "center",
   },
-  stepPillText: { fontSize: 12, fontWeight: "800", color: INK },
+  stepPillText: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: SIGNUP_PALETTE.iconCircleBg,
+  },
 
   /* ---------- Step indicator ---------- */
   stepper: {
@@ -73,9 +93,9 @@ export const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 11,
     fontWeight: "700",
-    color: "rgba(15,23,42,0.6)",
+    color: "rgba(255,255,255,0.75)",
   },
-  stepLabelActive: { color: INK, fontWeight: "900" },
+  stepLabelActive: { color: SIGNUP_PALETTE.iconCircleBg, fontWeight: "900" },
   stepLine: {
     flex: 1,
     height: 3,
@@ -84,15 +104,20 @@ export const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.3)",
     overflow: "hidden",
   },
-  stepLineFill: { height: "100%", backgroundColor: "#FFFFFF" },
+  stepLineFill: {
+    height: "100%",
+    backgroundColor: SIGNUP_PALETTE.iconCircleBg,
+  },
 
   /* ---------- Sheet ---------- */
   sheet: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: SIGNUP_PALETTE.cardBg,
     borderTopLeftRadius: 36,
     borderTopRightRadius: 36,
     overflow: "hidden",
+    borderTopWidth: 1,
+    borderColor: SIGNUP_PALETTE.border,
   },
   sheetContent: { flexGrow: 1, alignItems: "center", paddingTop: 26 },
   column: { width: "100%", maxWidth: 480 },
@@ -106,7 +131,7 @@ export const styles = StyleSheet.create({
   stepSubtitle: {
     marginTop: 4,
     fontSize: 14,
-    color: "#64748B",
+    color: SIGNUP_PALETTE.mutedText,
     lineHeight: 20,
   },
 
@@ -119,11 +144,11 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
-    backgroundColor: "#FFF3EE",
+    backgroundColor: SIGNUP_PALETTE.accentSoft,
     borderWidth: 1,
-    borderColor: "#FFD9CB",
+    borderColor: SIGNUP_PALETTE.border,
   },
-  rolePillText: { fontSize: 12, fontWeight: "800", color: "#9A3412" },
+  rolePillText: { fontSize: 12, fontWeight: "800", color: INK },
 
   form: { gap: 16, marginTop: 20 },
 
@@ -144,7 +169,7 @@ export const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 10,
   },
-  groupLabel: { fontSize: 14, fontWeight: "800", color: "#334155" },
+  groupLabel: { fontSize: 14, fontWeight: "800", color: INK },
   requiredStar: { color: "#DC2626", fontWeight: "800" },
 
   /* ---------- Chips ---------- */
@@ -158,7 +183,11 @@ export const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1.5,
   },
-  chipText: { fontSize: 13, fontWeight: "600", color: "#64748B" },
+  chipText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: SIGNUP_PALETTE.mutedText,
+  },
   chipTextSelected: { color: ACCENT, fontWeight: "800" },
 
   /* ---------- Password strength ---------- */
@@ -168,7 +197,7 @@ export const styles = StyleSheet.create({
     flex: 1,
     height: 5,
     borderRadius: 3,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: SIGNUP_PALETTE.border,
     overflow: "hidden",
   },
   strengthFill: { flex: 1, borderRadius: 3 },
@@ -217,7 +246,12 @@ export const styles = StyleSheet.create({
   },
 
   noteRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  noteText: { flex: 1, fontSize: 12, lineHeight: 18, color: "#64748B" },
+  noteText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 18,
+    color: SIGNUP_PALETTE.mutedText,
+  },
 
   linkRow: {
     flexDirection: "row",
@@ -227,7 +261,7 @@ export const styles = StyleSheet.create({
     flexWrap: "wrap",
     paddingTop: 4,
   },
-  linkText: { fontSize: 14, color: "#64748B" },
+  linkText: { fontSize: 14, color: SIGNUP_PALETTE.mutedText },
   linkAccent: { fontSize: 14, fontWeight: "800", color: ACCENT },
 
   /* ---------- Sticky footer ---------- */
@@ -235,8 +269,8 @@ export const styles = StyleSheet.create({
     alignItems: "center",
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-    backgroundColor: "#FFFFFF",
+    borderTopColor: SIGNUP_PALETTE.border,
+    backgroundColor: SIGNUP_PALETTE.cardBg,
   },
   footerInner: {
     flexDirection: "row",
@@ -268,7 +302,7 @@ export const styles = StyleSheet.create({
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#16A34A",
+    shadowColor: ACCENT,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.35,
     shadowRadius: 16,
@@ -284,7 +318,7 @@ export const styles = StyleSheet.create({
   successBody: {
     fontSize: 14,
     lineHeight: 21,
-    color: "#64748B",
+    color: SIGNUP_PALETTE.mutedText,
     textAlign: "center",
     paddingHorizontal: 8,
   },
@@ -293,15 +327,15 @@ export const styles = StyleSheet.create({
     gap: 10,
     padding: 14,
     borderRadius: 14,
-    backgroundColor: "#FFFBEB",
+    backgroundColor: "#FEF3C7",
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: "#F59E0B",
   },
   successNoticeText: {
     flex: 1,
     fontSize: 13,
     lineHeight: 19,
-    color: "#92400E",
+    color: SIGNUP_PALETTE.dotAlert,
   },
   confettiPiece: { position: "absolute" },
 });
