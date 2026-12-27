@@ -1,13 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import Animated, { FadeInDown, SlideInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -19,6 +13,7 @@ import HeroIllustration, {
 import Marquee from "../../components/landing/Marquee";
 import RotatingText from "../../components/landing/Rotatingtext";
 import ShimmerButton from "../../components/landing/Shimmerbutton";
+import { PALETTE, styles } from "../../styles/(auth)/landing";
 
 const ROTATING_TOPICS = [
   "choosing a course",
@@ -43,7 +38,6 @@ const TITLE_LINES = [
   ["Your", "Next", "Chapter"],
 ];
 
-// One orchestrated page-load moment: the headline arrives word by word.
 function AnimatedTitle({ fontSize }) {
   let wordIndex = 0;
   return (
@@ -79,7 +73,6 @@ export default function Landing() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
 
-  // Responsive sizing: phones, small phones, tablets.
   const isTablet = Math.min(width, height) >= 600;
   const topHeight = Math.min(height * (isTablet ? 0.4 : 0.44), 460);
   const availableHeroHeight = topHeight - insets.top - 16 - 30 - 8;
@@ -99,14 +92,13 @@ export default function Landing() {
   return (
     <View style={styles.container}>
       <LinearGradient
-        colors={["#FF7A45", "#F05A2B", "#E14B1F"]}
+        colors={PALETTE.gradient}
         start={{ x: 0.2, y: 0 }}
         end={{ x: 0.8, y: 1 }}
-        style={StyleSheet.absoluteFill}
+        style={{ position: "absolute", inset: 0 }}
       />
       <AuroraBlobs width={width} height={height} />
 
-      {/* Top: brand + interactive illustration */}
       <View
         style={[
           styles.topSection,
@@ -123,7 +115,6 @@ export default function Landing() {
         <HeroIllustration scale={heroScale} />
       </View>
 
-      {/* Bottom sheet slides up */}
       <Animated.View
         entering={SlideInDown.duration(750).springify().damping(20)}
         style={styles.bottomSheet}
@@ -161,7 +152,11 @@ export default function Landing() {
               <Marquee>
                 {HIGHLIGHTS.map((item) => (
                   <View key={item.label} style={styles.chip}>
-                    <Ionicons name={item.icon} size={14} color="#F05A2B" />
+                    <Ionicons
+                      name={item.icon}
+                      size={14}
+                      color={PALETTE.accent}
+                    />
                     <Text style={styles.chipText}>{item.label}</Text>
                   </View>
                 ))}
@@ -197,87 +192,3 @@ export default function Landing() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F05A2B" },
-
-  topSection: {
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingBottom: 0,
-  },
-  brand: {
-    fontSize: 22,
-    fontWeight: "900",
-    color: "#0F172A",
-    letterSpacing: -0.5,
-  },
-
-  bottomSheet: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
-    overflow: "hidden",
-  },
-  sheetContent: {
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    paddingTop: 28,
-  },
-  column: {
-    width: "100%",
-    gap: 20,
-    alignItems: "center",
-  },
-
-  headlineBlock: { alignItems: "center", gap: 12 },
-  titleLine: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    columnGap: 7,
-  },
-  title: {
-    fontWeight: "900",
-    color: "#0F172A",
-    textAlign: "center",
-  },
-
-  rotatingBlock: { alignItems: "center", alignSelf: "stretch", gap: 2 },
-  subtitle: { fontSize: 14, color: "#64748B", fontWeight: "500" },
-  rotating: { fontSize: 18, fontWeight: "800", color: "#F05A2B" },
-  subtitleSmall: {
-    marginTop: 8,
-    fontSize: 13,
-    color: "#64748B",
-    textAlign: "center",
-    lineHeight: 19,
-    paddingHorizontal: 8,
-  },
-
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 18,
-    backgroundColor: "#FFF3EE",
-    borderWidth: 1,
-    borderColor: "#FFD9CB",
-  },
-  chipText: { fontSize: 12, fontWeight: "600", color: "#9A3412" },
-
-  buttonWrapper: { width: "100%", gap: 12 },
-
-  legalText: {
-    fontSize: 11,
-    color: "#94A3B8",
-    textAlign: "center",
-    lineHeight: 16,
-  },
-  legalLink: { fontWeight: "700", color: "#475569" },
-});
