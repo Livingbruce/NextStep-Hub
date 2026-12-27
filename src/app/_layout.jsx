@@ -14,13 +14,21 @@ import {
   useRef,
   useState,
 } from "react";
-import { View } from "react-native";
+import { AppState, View } from "react-native";
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
 import { setupLocalNotifications } from "../../libs/localNotifications";
+import {
+  clearOfflineSession,
+  isOfflineSessionExpired,
+  readOfflineSession,
+  resetOfflineSessionTimer,
+  saveOfflineSession,
+  touchOfflineActivity,
+} from "../../libs/offlineSession";
 import { supabase } from "../../libs/supabase";
 
 import CallModal from "../components/call/CallModal";
@@ -109,7 +117,6 @@ async function getVerifiedUser(session) {
   }
 
   try {
-    // getSession() alone is not enough. It may return a locally stored session.
     const {
       data: { user: verifiedAuthUser },
       error: authError,
@@ -151,7 +158,6 @@ async function getVerifiedUser(session) {
       return null;
     }
 
-    // Clients do not require staff approval or staff suspension checks.
     if (role !== "client") {
       if (
         typeof profile.approved !== "boolean" ||
@@ -246,7 +252,7 @@ function RootLayoutShell() {
   }, []);
 
   /**
-   * 1. Restore and validate the existing Supabase session.
+   * 1. Restore and validate the existing session (with 3-day offline fallback).
    */
   useEffect(() => {
     let active = true;
@@ -254,6 +260,11 @@ function RootLayoutShell() {
     const restoreSession = async () => {
       try {
         if (!navigationState?.key) return;
+
+        const cachedOffline = await readOfflineSession();
+        const offlineExpired = cachedOffline
+          ? await isOfflineSessionExpired(cachedOffline)
+          : true;
 
         const {
           data: { session },
@@ -267,24 +278,55 @@ function RootLayoutShell() {
           throw sessionError;
         }
 
-        if (!session?.user) {
-          if (active) {
-            setUser(null);
+        if (session?.user) {
+          const verifiedUser = await getVerifiedUser(session);
+          if (!active) return;
+
+          if (verifiedUser) {
+            await resetOfflineSessionTimer(verifiedUser);
+            setUser({ ...verifiedUser, offline: false });
+            return;
           }
+
+          if (
+            cachedOffline &&
+            !offlineExpired &&
+            cachedOffline.id === session.user.id
+          ) {
+            setUser({ ...cachedOffline, offline: true });
+            return;
+          }
+
+          await clearOfflineSession();
+          await supabase.auth.signOut().catch(() => {});
+          setUser(null);
           return;
         }
 
-        const verifiedUser = await getVerifiedUser(session);
-
-        if (!active) return;
-
-        // Network failure, invalid token, or missing profile:
-        // show the landing page instead of a status screen.
-        setUser(verifiedUser);
+        if (cachedOffline && !offlineExpired) {
+          setUser({ ...cachedOffline, offline: true });
+        } else {
+          if (cachedOffline) {
+            await clearOfflineSession();
+          }
+          setUser(null);
+        }
       } catch (error) {
         console.warn("[Auth] Startup session check failed:", error);
 
-        if (active) {
+        const cachedOffline = await readOfflineSession();
+        const offlineExpired = cachedOffline
+          ? await isOfflineSessionExpired(cachedOffline)
+          : true;
+
+        if (!active) return;
+
+        if (cachedOffline && !offlineExpired) {
+          setUser({ ...cachedOffline, offline: true });
+        } else {
+          if (cachedOffline) {
+            await clearOfflineSession();
+          }
           setUser(null);
         }
       } finally {
@@ -317,6 +359,7 @@ function RootLayoutShell() {
       if (event === "SIGNED_OUT" || !session) {
         authCheckIdRef.current += 1;
         dismissAudio();
+        clearOfflineSession().catch(() => {});
         setUser(null);
         return;
       }
@@ -333,7 +376,10 @@ function RootLayoutShell() {
 
           if (!active || checkId !== authCheckIdRef.current) return;
 
-          setUser(verifiedUser);
+          if (verifiedUser) {
+            await resetOfflineSessionTimer(verifiedUser);
+            setUser({ ...verifiedUser, offline: false });
+          }
         });
       }
     });
@@ -400,7 +446,6 @@ function RootLayoutShell() {
   useEffect(() => {
     if (!isSessionRestored || !navigationState?.key) return;
 
-    // Never hijack the password-reset screen (before or after recovery session is set)
     if (isResetPasswordScreen) {
       return;
     }
@@ -500,22 +545,26 @@ function RootLayoutShell() {
       throw new Error("Your account status could not be verified.");
     }
 
-    setUser({
+    const nextUser = {
       ...profile,
       email: email || profile.email,
       role: normalizedRole,
-    });
+      offline: false,
+    };
 
+    await saveOfflineSession(nextUser);
+    setUser(nextUser);
     setIsSessionRestored(true);
   }, []);
 
   /**
    * 6. Logout.
    */
-  const logout = async () => {
+  const logout = useCallback(async () => {
     const loggingOutUserId = user?.id;
 
     dismissAudio();
+    await clearOfflineSession();
     setUser(null);
 
     try {
@@ -547,10 +596,63 @@ function RootLayoutShell() {
     } catch (error) {
       console.error("[Auth] Logout error:", error);
     }
-  };
+  }, [dismissAudio, user?.id]);
 
   /**
-   * 7. Manually refresh approval/suspension status.
+   * 7. Enforce 3-day offline expiry and reset timer when back online.
+   */
+  useEffect(() => {
+    if (!isSessionRestored) return;
+
+    let cancelled = false;
+
+    const enforceExpiryOrSync = async () => {
+      const record = await readOfflineSession();
+      if (!record) return;
+
+      if (await isOfflineSessionExpired(record)) {
+        if (!cancelled) {
+          await logout();
+        }
+        return;
+      }
+
+      await touchOfflineActivity();
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.access_token) return;
+
+      const verified = await getVerifiedUser(session);
+      if (cancelled || !verified) return;
+
+      await resetOfflineSessionTimer(verified);
+      if (mountedRef.current) {
+        setUser((prev) =>
+          prev ? { ...prev, ...verified, offline: false } : prev,
+        );
+      }
+    };
+
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        enforceExpiryOrSync();
+      }
+    });
+
+    const intervalId = setInterval(enforceExpiryOrSync, 60 * 1000);
+
+    return () => {
+      cancelled = true;
+      appStateSub.remove();
+      clearInterval(intervalId);
+    };
+  }, [isSessionRestored, logout]);
+
+  /**
+   * 8. Manually refresh approval/suspension status.
    */
   const checkStatus = useCallback(async () => {
     const {
@@ -564,6 +666,7 @@ function RootLayoutShell() {
 
     if (!session?.user) {
       dismissAudio();
+      await clearOfflineSession();
       setUser(null);
       return null;
     }
@@ -576,7 +679,8 @@ function RootLayoutShell() {
       );
     }
 
-    setUser(freshUser);
+    await resetOfflineSessionTimer(freshUser);
+    setUser({ ...freshUser, offline: false });
     return freshUser;
   }, [dismissAudio]);
 
