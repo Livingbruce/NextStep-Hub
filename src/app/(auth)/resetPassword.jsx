@@ -8,7 +8,6 @@ import {
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -21,6 +20,7 @@ import AuroraBlobs from "../../components/landing/AuroraBlobs";
 import FloatingInput from "../../components/landing/floatingInput";
 import ShimmerButton from "../../components/landing/Shimmerbutton";
 import { checkPassword } from "../../components/signup/passwordPolicy";
+import { RESET_PALETTE, styles } from "../../styles/(auth)/reset";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -119,10 +119,10 @@ export default function ResetPasswordScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.root}>
       <LinearGradient
-        colors={["#FF7A45", "#F05A2B", "#E14B1F"]}
+        colors={RESET_PALETTE.gradient}
         start={{ x: 0.2, y: 0 }}
         end={{ x: 0.8, y: 1 }}
-        style={StyleSheet.absoluteFill}
+        style={{ position: "absolute", inset: 0 }}
       />
       <AuroraBlobs width={width} height={height} />
 
@@ -247,7 +247,7 @@ export default function ResetPasswordScreen() {
                       <Ionicons
                         name={showPassword ? "eye-outline" : "eye-off-outline"}
                         size={22}
-                        color="#64748B"
+                        color={RESET_PALETTE.mutedText}
                       />
                     </Pressable>
                   }
@@ -283,27 +283,3 @@ export default function ResetPasswordScreen() {
     </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F05A2B" },
-  header: { alignItems: "center", paddingBottom: 20 },
-  brand: { fontSize: 20, fontWeight: "900", color: "#0F172A" },
-  sheet: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
-    overflow: "hidden",
-  },
-  sheetContent: {
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-  },
-  column: { width: "100%", maxWidth: 460, alignSelf: "center", gap: 16 },
-  title: { fontSize: 28, fontWeight: "900", color: "#0F172A" },
-  subtitle: { fontSize: 14, color: "#64748B", lineHeight: 20 },
-  fieldError: { fontSize: 12, fontWeight: "600", color: "#DC2626" },
-  secondaryLinkBtn: { alignItems: "center", paddingVertical: 6 },
-  secondaryLinkText: { fontSize: 13, fontWeight: "700", color: "#F05A2B" },
-});

@@ -8,7 +8,6 @@ import {
   KeyboardAvoidingView,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -20,6 +19,7 @@ import { supabase } from "../../../libs/supabase";
 import AuroraBlobs from "../../components/landing/AuroraBlobs";
 import FloatingInput from "../../components/landing/floatingInput";
 import ShimmerButton from "../../components/landing/Shimmerbutton";
+import { FORGOT_PALETTE, styles } from "../../styles/(auth)/forgot";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REDIRECT_TO = "nextstephub://resetPassword";
@@ -83,10 +83,10 @@ export default function ForgotPasswordScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.root}>
       <LinearGradient
-        colors={["#FF7A45", "#F05A2B", "#E14B1F"]}
+        colors={FORGOT_PALETTE.gradient}
         start={{ x: 0.2, y: 0 }}
         end={{ x: 0.8, y: 1 }}
-        style={StyleSheet.absoluteFill}
+        style={{ position: "absolute", inset: 0 }}
       />
       <AuroraBlobs width={width} height={height} />
 
@@ -98,7 +98,11 @@ export default function ForgotPasswordScreen() {
           style={styles.backButton}
           accessibilityLabel="Go back"
         >
-          <Ionicons name="arrow-back" size={20} color="#0F172A" />
+          <Ionicons
+            name="arrow-back"
+            size={20}
+            color={FORGOT_PALETTE.support}
+          />
         </Pressable>
         <Text style={styles.brand}>NextStep Hub</Text>
         <View style={{ width: 40 }} />
@@ -183,46 +187,3 @@ export default function ForgotPasswordScreen() {
     </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F05A2B" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-  },
-  brand: { fontSize: 20, fontWeight: "900", color: "#0F172A" },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  sheet: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
-    overflow: "hidden",
-  },
-  sheetContent: {
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-  },
-  column: { width: "100%", maxWidth: 460, alignSelf: "center", gap: 16 },
-  title: { fontSize: 28, fontWeight: "900", color: "#0F172A" },
-  subtitle: { fontSize: 14, color: "#64748B", lineHeight: 20 },
-  fieldError: {
-    marginTop: 6,
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#DC2626",
-  },
-  secondaryLinkBtn: { alignItems: "center", paddingVertical: 6 },
-  secondaryLinkText: { fontSize: 13, fontWeight: "700", color: "#F05A2B" },
-});

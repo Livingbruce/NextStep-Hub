@@ -46,6 +46,7 @@ import {
 } from "../../components/loginErrors";
 import { sendEmail } from "../../services/emailServer";
 import { formatWhen, loginAlertEmail } from "../../services/emailTemplates";
+import { LOGIN_PALETTE, styles } from "../../styles/(auth)/loginPage";
 import { useAuth } from "../_layout";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -61,13 +62,12 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
-  const [formError, setFormError] = useState(null); // { message, action }
+  const [formError, setFormError] = useState(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const passwordRef = useRef(null);
   const emailRef = useRef(null);
 
-  // ---- Responsive sizing ------------------------------------------------
   const isTablet = Math.min(width, height) >= 600;
   const headerFull = insets.top + Math.min(height * 0.26, 250);
   const headerCompact = insets.top + 60;
@@ -82,7 +82,6 @@ export default function LoginScreen() {
     ),
   );
 
-  // ---- Keyboard: collapse the hero so the form always has room -----------
   const collapse = useSharedValue(0);
   useEffect(() => {
     const showEvt =
@@ -115,7 +114,6 @@ export default function LoginScreen() {
     ],
   }));
 
-  // ---- Shake on error ------------------------------------------------------
   const shake = useSharedValue(0);
   const shakeStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: shake.get() }],
@@ -136,7 +134,6 @@ export default function LoginScreen() {
     );
   };
 
-  // ---- Submit -------------------------------------------------------------
   const handleLogin = async () => {
     if (loading) return;
 
@@ -160,7 +157,6 @@ export default function LoginScreen() {
     setLoading(true);
 
     try {
-      // 1. Authenticate
       const { data: authData, error: authError } =
         await supabase.auth.signInWithPassword({
           email: cleanEmail,
@@ -169,7 +165,6 @@ export default function LoginScreen() {
       if (authError) throw authError;
       if (!authData?.user) throw new Error("No user returned");
 
-      // 2. Load the profile (maybeSingle: a missing row is not a crash)
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
         .select(
@@ -209,13 +204,12 @@ export default function LoginScreen() {
         .eq("id", profile.id)
         .then(() => {});
 
-      // 3. Hand over to the root layout, which routes by role/approval.
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
         () => {},
       );
       await login(cleanEmail, profile.role, profile);
     } catch (err) {
-      console.error("Login error:", err); // for developers only
+      console.error("Login error:", err);
       fail({}, getLoginError(err));
     } finally {
       setLoading(false);
@@ -234,14 +228,13 @@ export default function LoginScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.root}>
       <LinearGradient
-        colors={["#FF7A45", "#F05A2B", "#E14B1F"]}
+        colors={LOGIN_PALETTE.gradient}
         start={{ x: 0.2, y: 0 }}
         end={{ x: 0.8, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
       <AuroraBlobs width={width} height={height} />
 
-      {/* ---- Header: brand + mini illustration ---- */}
       <Animated.View style={[styles.header, headerStyle]}>
         <Animated.Text
           entering={FadeInDown.duration(550)}
@@ -265,11 +258,10 @@ export default function LoginScreen() {
             { top: insets.top + 6, left: Math.max(insets.left, 0) + 16 },
           ]}
         >
-          <Ionicons name="arrow-back" size={20} color="#0F172A" />
+          <Ionicons name="arrow-back" size={20} color={LOGIN_PALETTE.support} />
         </Pressable>
       </Animated.View>
 
-      {/* ---- Sheet ---- */}
       <Animated.View
         entering={SlideInDown.duration(700).springify().damping(20)}
         style={styles.sheet}
@@ -296,7 +288,6 @@ export default function LoginScreen() {
               </Text>
             </Animated.View>
 
-            {/* Friendly, actionable error banner */}
             {formError && (
               <Animated.View
                 entering={FadeInDown.duration(300)}
@@ -405,7 +396,7 @@ export default function LoginScreen() {
                             showPassword ? "eye-outline" : "eye-off-outline"
                           }
                           size={22}
-                          color="#64748B"
+                          color={LOGIN_PALETTE.mutedText}
                         />
                       </Pressable>
                     }
@@ -463,97 +454,3 @@ export default function LoginScreen() {
     </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F05A2B" },
-
-  header: { alignItems: "center", overflow: "hidden" },
-  brand: {
-    fontSize: 22,
-    fontWeight: "900",
-    color: "#0F172A",
-    letterSpacing: -0.5,
-  },
-  heroWrap: { marginTop: 8, alignItems: "center" },
-  backButton: {
-    position: "absolute",
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-
-  sheet: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderTopLeftRadius: 36,
-    borderTopRightRadius: 36,
-    overflow: "hidden",
-  },
-  sheetContent: {
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingTop: 28,
-  },
-  column: { width: "100%", maxWidth: 460, gap: 18 },
-
-  title: {
-    fontSize: 28,
-    fontWeight: "900",
-    color: "#0F172A",
-    letterSpacing: -0.5,
-  },
-  subtitle: { marginTop: 4, fontSize: 14, color: "#64748B" },
-
-  form: { gap: 14 },
-  fieldError: {
-    marginTop: 6,
-    marginLeft: 4,
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#DC2626",
-  },
-  eye: { padding: 4 },
-
-  errorBanner: {
-    flexDirection: "row",
-    gap: 10,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: "#FEF2F2",
-    borderWidth: 1,
-    borderColor: "#FECACA",
-  },
-  errorText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: "#991B1B",
-    fontWeight: "500",
-  },
-  errorAction: {
-    marginTop: 6,
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#DC2626",
-  },
-
-  footer: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 6,
-    flexWrap: "wrap",
-  },
-  footerText: { fontSize: 14, color: "#64748B" },
-  footerLink: { fontSize: 14, fontWeight: "800", color: "#F05A2B" },
-  forgotRow: { alignItems: "center", marginTop: -6 },
-  forgotLink: { fontSize: 13, fontWeight: "700", color: "#64748B" },
-});
