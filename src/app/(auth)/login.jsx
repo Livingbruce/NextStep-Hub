@@ -440,6 +440,23 @@ export default function LoginScreen() {
                 <Text style={styles.footerLink}>Create an account</Text>
               </Pressable>
             </Animated.View>
+
+            <View style={styles.forgotRow}>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: "/(auth)/forgotPassword",
+                    params: email.trim()
+                      ? { email: email.trim().toLowerCase() }
+                      : undefined,
+                  })
+                }
+                disabled={loading}
+                hitSlop={8}
+              >
+                <Text style={styles.forgotLink}>Forgot password?</Text>
+              </Pressable>
+            </View>
           </View>
         </ScrollView>
       </Animated.View>
@@ -537,4 +554,6 @@ const styles = StyleSheet.create({
   },
   footerText: { fontSize: 14, color: "#64748B" },
   footerLink: { fontSize: 14, fontWeight: "800", color: "#F05A2B" },
+  forgotRow: { alignItems: "center", marginTop: -6 },
+  forgotLink: { fontSize: 13, fontWeight: "700", color: "#64748B" },
 });

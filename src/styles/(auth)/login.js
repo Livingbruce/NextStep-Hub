@@ -143,4 +143,6 @@ export const styles = StyleSheet.create({
     fontWeight: "700",
     fontSize: 16,
   },
+  forgotRow: { alignItems: "center", marginTop: -6 },
+  forgotLink: { fontSize: 13, fontWeight: "700", color: "#64748B" },
 });

@@ -39,7 +39,13 @@ import { unregisterPushToken } from "../services/callTask";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-const AUTH_ENTRY_SCREENS = ["landing", "login", "signup"];
+const AUTH_ENTRY_SCREENS = [
+  "landing",
+  "login",
+  "signup",
+  "forgotPassword",
+  "resetPassword",
+];
 const PRELOADER_BACKGROUND = "#090D16";
 const SESSION_CHECK_TIMEOUT = 8000;
 
@@ -204,26 +210,26 @@ function RootLayoutShell() {
   const currentGroup = segments[0];
   const currentScreen = segments[1];
   const role = String(user?.role || "").toLowerCase();
+  const isResetPasswordScreen =
+    currentGroup === "(auth)" && currentScreen === "resetPassword";
 
-  /**
-   * App readiness is derived from the current authentication
-   * and navigation state instead of being updated inside an effect.
-   */
   const isAppReady =
     isSessionRestored &&
     Boolean(navigationState?.key) &&
-    (!user
-      ? currentGroup === "(auth)" && AUTH_ENTRY_SCREENS.includes(currentScreen)
-      : role === "client"
-        ? currentGroup === "(client)"
-        : typeof user.approved === "boolean" &&
-          typeof user.suspended === "boolean" &&
-          (user.suspended
-            ? currentScreen === "suspendedScreen"
-            : user.approved
-              ? getRoleRoute(role) !== "/(auth)/landing" &&
-                currentGroup === getRoleRoute(role).replace("/", "")
-              : currentScreen === "pendingApproval"));
+    (isResetPasswordScreen ||
+      (!user
+        ? currentGroup === "(auth)" &&
+          AUTH_ENTRY_SCREENS.includes(currentScreen)
+        : role === "client"
+          ? currentGroup === "(client)"
+          : typeof user.approved === "boolean" &&
+            typeof user.suspended === "boolean" &&
+            (user.suspended
+              ? currentScreen === "suspendedScreen"
+              : user.approved
+                ? getRoleRoute(role) !== "/(auth)/landing" &&
+                  currentGroup === getRoleRoute(role).replace("/", "")
+                : currentScreen === "pendingApproval")));
 
   useEffect(() => {
     mountedRef.current = true;
@@ -394,6 +400,11 @@ function RootLayoutShell() {
   useEffect(() => {
     if (!isSessionRestored || !navigationState?.key) return;
 
+    // Never hijack the password-reset screen (before or after recovery session is set)
+    if (isResetPasswordScreen) {
+      return;
+    }
+
     if (!user) {
       const isAllowedAuthScreen =
         currentGroup === "(auth)" && AUTH_ENTRY_SCREENS.includes(currentScreen);
@@ -459,6 +470,7 @@ function RootLayoutShell() {
     role,
     currentGroup,
     currentScreen,
+    isResetPasswordScreen,
     isSessionRestored,
     navigationState?.key,
     router,
