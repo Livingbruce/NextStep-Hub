@@ -1,5 +1,6 @@
 import { AppState } from "react-native";
 import { supabase } from "./supabase";
+
 import {
   clearAllWidgetCaches,
   getMemoryCache,
@@ -29,11 +30,13 @@ function getListeners(scope) {
   if (!listenersByScope.has(scope)) {
     listenersByScope.set(scope, new Set());
   }
+
   return listenersByScope.get(scope);
 }
 
 function notifyScope(scope, payload) {
   const listeners = getListeners(scope);
+
   listeners.forEach((fn) => {
     try {
       fn(payload);
@@ -45,7 +48,9 @@ function notifyScope(scope, payload) {
 
 export function subscribeDashboardScope(scope, listener) {
   const set = getListeners(scope);
+
   set.add(listener);
+
   return () => {
     set.delete(listener);
   };
@@ -65,7 +70,7 @@ export function normalizeSliceEnvelope(raw, fallbackData = null) {
     };
   }
 
-  // Backward compatibility if an older cache entry stored raw data directly
+  // Backward compatibility with older cache entries.
   if (raw !== undefined && raw !== null) {
     return {
       data: raw,
@@ -81,21 +86,33 @@ export function normalizeSliceEnvelope(raw, fallbackData = null) {
 
 export function getCachedSliceSync(scope, userId, fallbackData = null) {
   if (!userId) {
-    return { data: fallbackData, error: null };
+    return {
+      data: fallbackData,
+      error: null,
+    };
   }
+
   const mem = getMemoryCache(scope, userId);
+
   return normalizeSliceEnvelope(mem, fallbackData);
 }
 
 export async function readCachedSliceAsync(scope, userId, fallbackData = null) {
   if (!userId) {
-    return { data: fallbackData, error: null };
+    return {
+      data: fallbackData,
+      error: null,
+    };
   }
+
   const mem = getMemoryCache(scope, userId);
+
   if (mem !== undefined && mem !== null) {
     return normalizeSliceEnvelope(mem, fallbackData);
   }
+
   const persisted = await readWidgetCache(scope, userId);
+
   return normalizeSliceEnvelope(persisted, fallbackData);
 }
 
@@ -106,10 +123,240 @@ async function saveSlice(scope, userId, data, error = null) {
     error,
     updatedAt: Date.now(),
   };
+
   await writeWidgetCache(scope, userId, envelope);
-  notifyScope(scope, { userId, data, error });
-  return { data, error };
+
+  notifyScope(scope, {
+    userId,
+    data,
+    error,
+  });
+
+  return {
+    data,
+    error,
+  };
 }
+
+// -----------------------------------------------------
+// PROFILE HELPERS
+// -----------------------------------------------------
+
+function formatFirstAndLastName(profile, fallbackName = "Client") {
+  const first = (profile?.first_name || "").trim();
+  const last = (profile?.surname || "").trim();
+
+  if (first && last) {
+    return `${first} ${last}`;
+  }
+
+  const raw = (
+    first ||
+    last ||
+    profile?.full_name ||
+    fallbackName ||
+    ""
+  ).trim();
+
+  const parts = raw.split(/\s+/).filter(Boolean);
+
+  if (parts.length >= 2) {
+    return `${parts[0]} ${parts[parts.length - 1]}`;
+  }
+
+  return parts[0] || "Client";
+}
+
+// Used by the dashboard profile avatar.
+function getFirstAndLastInitials(displayName) {
+  const parts = (displayName || "").trim().split(/\s+/).filter(Boolean);
+
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+
+  if (parts.length === 1) {
+    return parts[0][0].toUpperCase();
+  }
+
+  return "C";
+}
+
+function formatSessionDate(iso) {
+  if (!iso) return "";
+
+  const d = new Date(iso);
+
+  if (Number.isNaN(d.getTime())) return "";
+
+  return d.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatSessionTime(startIso, endIso) {
+  const s = startIso ? new Date(startIso) : null;
+  const e = endIso ? new Date(endIso) : null;
+
+  const opts = {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  };
+
+  const startStr =
+    s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
+
+  const endStr =
+    e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
+
+  if (startStr && endStr) {
+    return `${startStr} - ${endStr}`;
+  }
+
+  return startStr;
+}
+
+function formatTimeRange(startIso, endIso) {
+  const s = startIso ? new Date(startIso) : null;
+  const e = endIso ? new Date(endIso) : null;
+
+  const opts = {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  };
+
+  const startStr =
+    s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
+
+  const endStr =
+    e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
+
+  if (startStr && endStr) {
+    return `${startStr} – ${endStr}`;
+  }
+
+  return startStr || "Live now";
+}
+
+function formatReason(apt) {
+  const list = Array.isArray(apt?.reasons)
+    ? apt.reasons.filter((r) => r && r !== "Other")
+    : [];
+
+  if (apt?.other_reason?.trim()) {
+    list.push(apt.other_reason.trim());
+  }
+
+  if (list.length > 0) {
+    return list.join(", ");
+  }
+
+  if (apt?.session_goals?.trim()) {
+    return apt.session_goals.trim();
+  }
+
+  return "1-on-1 Guidance & Counseling";
+}
+
+// -----------------------------------------------------
+// COUNSELOR HELPERS
+// -----------------------------------------------------
+
+function getCounselorFirstName(profile) {
+  const rawFirst = (profile?.first_name || "").trim();
+
+  if (rawFirst) {
+    const cleaned = rawFirst.replace(
+      /^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i,
+      "",
+    );
+
+    return cleaned.split(/\s+/)[0] || rawFirst;
+  }
+
+  const rawFull = (profile?.full_name || "")
+    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
+    .trim();
+
+  return rawFull.split(/\s+/)[0] || "Counselor";
+}
+
+function getCounselorInitials(profile) {
+  const first = (profile?.first_name || "")
+    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
+    .trim();
+
+  const last = (profile?.surname || "").trim();
+
+  if (first && last) {
+    return `${first[0]}${last[0]}`.toUpperCase();
+  }
+
+  const parts = (profile?.full_name || "")
+    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+
+  if (parts.length === 1) {
+    return parts[0][0].toUpperCase();
+  }
+
+  return "C";
+}
+
+function formatHostName(profile) {
+  if (!profile) return "Counselor";
+
+  if (profile.full_name?.trim()) {
+    return profile.full_name.trim();
+  }
+
+  const joined = [profile.first_name, profile.surname]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+
+  return joined || "Counselor";
+}
+
+function isAppointmentOngoing(apt, nowMs) {
+  if (!apt) return false;
+
+  if (!["scheduled", "rescheduled"].includes(String(apt.status || ""))) {
+    return false;
+  }
+
+  const startMs = apt.scheduled_start_time
+    ? new Date(apt.scheduled_start_time).getTime()
+    : NaN;
+
+  if (Number.isNaN(startMs) || nowMs < startMs) {
+    return false;
+  }
+
+  if (apt.scheduled_end_time) {
+    const endMs = new Date(apt.scheduled_end_time).getTime();
+
+    if (!Number.isNaN(endMs) && nowMs > endMs) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// -----------------------------------------------------
+// AUTHENTICATION
+// -----------------------------------------------------
 
 export async function verifyDashboardAuth(preferredUserId = null) {
   try {
@@ -135,6 +382,7 @@ export async function verifyDashboardAuth(preferredUserId = null) {
     }
 
     const activeUserId = preferredUserId || session.user.id;
+
     return {
       session,
       userId: activeUserId,
@@ -149,141 +397,19 @@ export async function verifyDashboardAuth(preferredUserId = null) {
   }
 }
 
-function formatFirstAndLastName(profile, fallbackName = "Client") {
-  const first = (profile?.first_name || "").trim();
-  const last = (profile?.surname || "").trim();
-  if (first && last) return `${first} ${last}`;
-
-  const raw = (
-    first ||
-    last ||
-    profile?.full_name ||
-    fallbackName ||
-    ""
-  ).trim();
-  const parts = raw.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0]} ${parts[parts.length - 1]}`;
-  return parts[0] || "Client";
-}
-
-function getFirstAndLastInitials(displayName) {
-  const parts = (displayName || "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2)
-    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return "C";
-}
-
-function formatSessionDate(iso) {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function formatSessionTime(startIso, endIso) {
-  const s = startIso ? new Date(startIso) : null;
-  const e = endIso ? new Date(endIso) : null;
-  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
-  const startStr =
-    s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
-  const endStr =
-    e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
-  if (startStr && endStr) return `${startStr} - ${endStr}`;
-  return startStr;
-}
-
-function formatTimeRange(startIso, endIso) {
-  const s = startIso ? new Date(startIso) : null;
-  const e = endIso ? new Date(endIso) : null;
-  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
-  const startStr =
-    s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
-  const endStr =
-    e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
-  if (startStr && endStr) return `${startStr} – ${endStr}`;
-  return startStr || "Live now";
-}
-
-function formatReason(apt) {
-  const list = Array.isArray(apt?.reasons)
-    ? apt.reasons.filter((r) => r && r !== "Other")
-    : [];
-  if (apt?.other_reason?.trim()) list.push(apt.other_reason.trim());
-  if (list.length > 0) return list.join(", ");
-  if (apt?.session_goals?.trim()) return apt.session_goals.trim();
-  return "1-on-1 Guidance & Counseling";
-}
-
-function getCounselorFirstName(profile) {
-  const rawFirst = (profile?.first_name || "").trim();
-  if (rawFirst) {
-    const cleaned = rawFirst.replace(
-      /^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i,
-      "",
-    );
-    return cleaned.split(/\s+/)[0] || rawFirst;
-  }
-  const rawFull = (profile?.full_name || "")
-    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
-    .trim();
-  return rawFull.split(/\s+/)[0] || "Counselor";
-}
-
-function getCounselorInitials(profile) {
-  const first = (profile?.first_name || "")
-    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
-    .trim();
-  const last = (profile?.surname || "").trim();
-  if (first && last) return `${first[0]}${last[0]}`.toUpperCase();
-
-  const parts = (profile?.full_name || "")
-    .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length >= 2)
-    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return "C";
-}
-
-function formatHostName(profile) {
-  if (!profile) return "Counselor";
-  if (profile.full_name?.trim()) return profile.full_name.trim();
-  const joined = [profile.first_name, profile.surname]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-  return joined || "Counselor";
-}
-
-function isAppointmentOngoing(apt, nowMs) {
-  if (!apt) return false;
-  if (!["scheduled", "rescheduled"].includes(String(apt.status || ""))) {
-    return false;
-  }
-  const startMs = apt.scheduled_start_time
-    ? new Date(apt.scheduled_start_time).getTime()
-    : NaN;
-  if (Number.isNaN(startMs) || nowMs < startMs) return false;
-
-  if (apt.scheduled_end_time) {
-    const endMs = new Date(apt.scheduled_end_time).getTime();
-    if (!Number.isNaN(endMs) && nowMs > endMs) return false;
-  }
-  return true;
-}
+// -----------------------------------------------------
+// PROFILE SYNC
+// -----------------------------------------------------
 
 export async function syncProfileSlice(userId, fallbackName = "Client") {
+  const defaultName = formatFirstAndLastName(null, fallbackName);
+
   const defaultData = {
-    displayName: formatFirstAndLastName(null, fallbackName),
+    displayName: defaultName,
+    initials: getFirstAndLastInitials(defaultName),
     avatarUrl: null,
   };
+
   const previous = await readCachedSliceAsync(
     DASHBOARD_SCOPES.PROFILE,
     userId,
@@ -307,11 +433,17 @@ export async function syncProfileSlice(userId, fallbackName = "Client") {
     }
 
     const nextName = formatFirstAndLastName(data, fallbackName);
+
     const nextAvatar = data?.avatar_url || null;
+
     return saveSlice(
       DASHBOARD_SCOPES.PROFILE,
       userId,
-      { displayName: nextName, avatarUrl: nextAvatar },
+      {
+        displayName: nextName,
+        initials: getFirstAndLastInitials(nextName),
+        avatarUrl: nextAvatar,
+      },
       null,
     );
   } catch (err) {
@@ -323,6 +455,10 @@ export async function syncProfileSlice(userId, fallbackName = "Client") {
     );
   }
 }
+
+// -----------------------------------------------------
+// UPCOMING SESSION SYNC
+// -----------------------------------------------------
 
 export async function syncSessionSlice(userId) {
   const previous = await readCachedSliceAsync(
@@ -369,12 +505,14 @@ export async function syncSessionSlice(userId) {
     }
 
     let counselorProfile = null;
+
     if (apt.counselor_id) {
       const { data: prof } = await supabase
         .from("profiles")
         .select("id, first_name, surname, full_name, avatar_url")
         .eq("id", apt.counselor_id)
         .maybeSingle();
+
       counselorProfile = prof || null;
     }
 
@@ -419,8 +557,16 @@ export async function syncSessionSlice(userId) {
   }
 }
 
+// -----------------------------------------------------
+// PROGRAMS SYNC
+// -----------------------------------------------------
+
 export async function syncProgramsSlice(userId) {
-  const defaultData = { programs: [], registeredIds: [] };
+  const defaultData = {
+    programs: [],
+    registeredIds: [],
+  };
+
   const previous = await readCachedSliceAsync(
     DASHBOARD_SCOPES.PROGRAMS,
     userId,
@@ -447,9 +593,11 @@ export async function syncProgramsSlice(userId) {
     }
 
     const list = Array.isArray(programData) ? programData : [];
+
     let nextRegIds = [];
 
     const programIds = list.map((p) => p.id);
+
     if (programIds.length > 0) {
       const { data: userRegs, error: regError } = await supabase
         .from("program_participants")
@@ -461,7 +609,10 @@ export async function syncProgramsSlice(userId) {
         return saveSlice(
           DASHBOARD_SCOPES.PROGRAMS,
           userId,
-          { programs: list, registeredIds: previous.data?.registeredIds || [] },
+          {
+            programs: list,
+            registeredIds: previous.data?.registeredIds || [],
+          },
           regError.message || "Could not verify program registrations.",
         );
       }
@@ -474,7 +625,10 @@ export async function syncProgramsSlice(userId) {
     return saveSlice(
       DASHBOARD_SCOPES.PROGRAMS,
       userId,
-      { programs: list, registeredIds: nextRegIds },
+      {
+        programs: list,
+        registeredIds: nextRegIds,
+      },
       null,
     );
   } catch (err) {
@@ -487,6 +641,10 @@ export async function syncProgramsSlice(userId) {
   }
 }
 
+// -----------------------------------------------------
+// ACTIVE CALLS SYNC
+// -----------------------------------------------------
+
 export async function syncActiveCallsSlice(userId) {
   const previous = await readCachedSliceAsync(
     DASHBOARD_SCOPES.ACTIVE_CALL,
@@ -497,24 +655,25 @@ export async function syncActiveCallsSlice(userId) {
   try {
     const nowMs = Date.now();
     const ongoingItems = [];
+
     let sliceError = null;
 
     const { data: aptRows, error: aptError } = await supabase
       .from("appointments")
       .select(
         `
-        id,
-        counselor_id,
-        scheduled_start_time,
-        scheduled_end_time,
-        status,
-        counseling_type,
-        session_mode,
-        session_link,
-        reasons,
-        other_reason,
-        session_goals
-      `,
+          id,
+          counselor_id,
+          scheduled_start_time,
+          scheduled_end_time,
+          status,
+          counseling_type,
+          session_mode,
+          session_link,
+          reasons,
+          other_reason,
+          session_goals
+        `,
       )
       .eq("client_id", userId)
       .in("status", ["scheduled", "rescheduled"])
@@ -526,11 +685,13 @@ export async function syncActiveCallsSlice(userId) {
       const liveApts = aptRows.filter((apt) =>
         isAppointmentOngoing(apt, nowMs),
       );
+
       const counselorIds = [
         ...new Set(liveApts.map((a) => a.counselor_id).filter(Boolean)),
       ];
 
       let counselorMap = {};
+
       if (counselorIds.length > 0) {
         const { data: counselors } = await supabase
           .from("profiles")
@@ -546,10 +707,13 @@ export async function syncActiveCallsSlice(userId) {
 
       for (const apt of liveApts) {
         const isPhone = apt.session_mode === "phone";
+
         const hostName = counselorMap[apt.counselor_id] || "Counselor";
+
         const reasonsList = Array.isArray(apt.reasons)
           ? apt.reasons.filter((r) => r && r !== "Other")
           : [];
+
         const topic =
           (reasonsList.length > 0 && reasonsList.join(", ")) ||
           apt.other_reason?.trim() ||
@@ -579,18 +743,18 @@ export async function syncActiveCallsSlice(userId) {
       .from("program_participants")
       .select(
         `
-        program_id,
-        program:program_id (
-          id,
-          title,
-          category,
-          location_type,
-          location_details,
-          call_status,
-          starts_at,
-          ends_at
-        )
-      `,
+          program_id,
+          program:program_id (
+            id,
+            title,
+            category,
+            location_type,
+            location_details,
+            call_status,
+            starts_at,
+            ends_at
+          )
+        `,
       )
       .eq("client_id", userId);
 
@@ -600,7 +764,10 @@ export async function syncActiveCallsSlice(userId) {
     } else if (Array.isArray(regs)) {
       for (const row of regs) {
         const prog = row?.program;
+
         if (!prog) continue;
+
+        const locationType = String(prog.location_type || "").toLowerCase();
 
         const isVirtualProgram = [
           "virtual",
@@ -608,7 +775,7 @@ export async function syncActiveCallsSlice(userId) {
           "in_app_audio",
           "phone",
           "audio",
-        ].includes(String(prog.location_type || "").toLowerCase());
+        ].includes(locationType);
 
         const isLive = String(prog.call_status || "").toLowerCase() === "live";
 
@@ -621,11 +788,7 @@ export async function syncActiveCallsSlice(userId) {
             hostName: prog.category || "Program",
             scheduleLabel: formatTimeRange(prog.starts_at, prog.ends_at),
             modeLabel: prog.location_details || prog.location_type || "Virtual",
-            isVideo:
-              String(prog.location_type || "").toLowerCase() !==
-                "in_app_audio" &&
-              String(prog.location_type || "").toLowerCase() !== "audio" &&
-              String(prog.location_type || "").toLowerCase() !== "phone",
+            isVideo: !["in_app_audio", "audio", "phone"].includes(locationType),
             locationType: prog.location_type,
             locationDetails: prog.location_details || null,
           });
@@ -662,6 +825,10 @@ export async function syncActiveCallsSlice(userId) {
   }
 }
 
+// -----------------------------------------------------
+// DASHBOARD SYNC
+// -----------------------------------------------------
+
 export async function syncDashboardData({
   preferredUserId = null,
   scopes = null,
@@ -688,6 +855,7 @@ export async function syncDashboardData({
         ];
 
   const dedupKey = `${auth.userId}:${[...targetScopes].sort().join(",")}`;
+
   if (inFlightByKey.has(dedupKey)) {
     return inFlightByKey.get(dedupKey);
   }
@@ -698,19 +866,30 @@ export async function syncDashboardData({
         if (scope === DASHBOARD_SCOPES.PROFILE) {
           return [scope, await syncProfileSlice(auth.userId, fallbackName)];
         }
+
         if (scope === DASHBOARD_SCOPES.SESSION) {
           return [scope, await syncSessionSlice(auth.userId)];
         }
+
         if (scope === DASHBOARD_SCOPES.PROGRAMS) {
           return [scope, await syncProgramsSlice(auth.userId)];
         }
+
         if (scope === DASHBOARD_SCOPES.ACTIVE_CALL) {
           return [scope, await syncActiveCallsSlice(auth.userId)];
         }
-        return [scope, { data: null, error: null }];
+
+        return [
+          scope,
+          {
+            data: null,
+            error: null,
+          },
+        ];
       });
 
       const entries = await Promise.all(tasks);
+
       return {
         userId: auth.userId,
         authError: auth.error,
@@ -722,19 +901,35 @@ export async function syncDashboardData({
   })();
 
   inFlightByKey.set(dedupKey, runPromise);
+
   return runPromise;
 }
 
+// -----------------------------------------------------
+// REALTIME DASHBOARD SYNC
+// -----------------------------------------------------
+
 export function attachDashboardLiveSync(userId, onSyncEvent) {
-  if (!userId) return () => {};
+  if (!userId) {
+    return () => {};
+  }
 
   const existing = realtimeByUser.get(userId);
+
   if (existing) {
     existing.refCount += 1;
-    if (onSyncEvent) existing.callbacks.add(onSyncEvent);
+
+    if (onSyncEvent) {
+      existing.callbacks.add(onSyncEvent);
+    }
+
     return () => {
       existing.refCount -= 1;
-      if (onSyncEvent) existing.callbacks.delete(onSyncEvent);
+
+      if (onSyncEvent) {
+        existing.callbacks.delete(onSyncEvent);
+      }
+
       if (existing.refCount <= 0) {
         existing.cleanup();
         realtimeByUser.delete(userId);
@@ -743,18 +938,28 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
   }
 
   const callbacks = new Set();
-  if (onSyncEvent) callbacks.add(onSyncEvent);
+
+  if (onSyncEvent) {
+    callbacks.add(onSyncEvent);
+  }
 
   const trigger = (scopes) => {
-    syncDashboardData({ preferredUserId: userId, scopes }).then((res) => {
-      callbacks.forEach((cb) => {
-        try {
-          cb(res);
-        } catch (err) {
-          console.error("[attachDashboardLiveSync] callback error:", err);
-        }
+    syncDashboardData({
+      preferredUserId: userId,
+      scopes,
+    })
+      .then((res) => {
+        callbacks.forEach((cb) => {
+          try {
+            cb(res);
+          } catch (err) {
+            console.error("[attachDashboardLiveSync] callback error:", err);
+          }
+        });
+      })
+      .catch((err) => {
+        console.error("[attachDashboardLiveSync] sync error:", err);
       });
-    });
   };
 
   const channel = supabase
@@ -801,9 +1006,12 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
     .subscribe();
 
   let appState = AppState.currentState;
+
   const appStateSub = AppState.addEventListener("change", (nextState) => {
     const prevState = appState;
+
     appState = nextState;
+
     if (prevState !== "active" && nextState === "active") {
       trigger(null);
     }
@@ -814,13 +1022,23 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
     supabase.removeChannel(channel);
   };
 
-  realtimeByUser.set(userId, { refCount: 1, callbacks, cleanup });
+  realtimeByUser.set(userId, {
+    refCount: 1,
+    callbacks,
+    cleanup,
+  });
 
   return () => {
     const entry = realtimeByUser.get(userId);
+
     if (!entry) return;
+
     entry.refCount -= 1;
-    if (onSyncEvent) entry.callbacks.delete(onSyncEvent);
+
+    if (onSyncEvent) {
+      entry.callbacks.delete(onSyncEvent);
+    }
+
     if (entry.refCount <= 0) {
       entry.cleanup();
       realtimeByUser.delete(userId);
@@ -828,11 +1046,20 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
   };
 }
 
+// -----------------------------------------------------
+// CACHE CLEANUP
+// -----------------------------------------------------
+
 export async function clearDashboardStorage(userId) {
   if (typeof clearAllWidgetCaches === "function" && userId) {
     await clearAllWidgetCaches(userId);
   }
+
   Object.values(DASHBOARD_SCOPES).forEach((scope) => {
-    notifyScope(scope, { userId, data: null, error: null });
+    notifyScope(scope, {
+      userId,
+      data: null,
+      error: null,
+    });
   });
 }
