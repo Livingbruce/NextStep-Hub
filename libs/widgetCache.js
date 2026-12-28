@@ -1,14 +1,23 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const PREFIX = "@nextstep_widget_cache:";
+const PREFIX = "@nextstep_widget_cache_v2:";
 const memoryCache = new Map();
+
+const KNOWN_SCOPES = [
+  "profile_icon",
+  "session_card",
+  "event_card",
+  "active_call",
+  "programs_enrolled",
+  "programs_catalog",
+];
 
 function makeKey(scope, uid) {
   return `${PREFIX}${scope}:${uid || "anon"}`;
 }
 
 export function getMemoryCache(scope, uid) {
-  return memoryCache.get(makeKey(scope, uid)) ?? null;
+  return memoryCache.get(makeKey(scope, uid))?.data ?? null;
 }
 
 export function setMemoryCache(scope, uid, value) {
@@ -58,4 +67,9 @@ export async function clearWidgetCache(scope, uid) {
   try {
     await AsyncStorage.removeItem(key);
   } catch {}
+}
+
+export async function clearAllWidgetCaches(uid) {
+  if (!uid) return;
+  await Promise.all(KNOWN_SCOPES.map((scope) => clearWidgetCache(scope, uid)));
 }

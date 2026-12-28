@@ -1,5 +1,5 @@
 import { AppState } from "react-native";
-import { isProgramOver } from "../components/counselor/programs/schedule";
+import { isProgramOver } from "../src/components/counselor/programs/schedule";
 import { supabase } from "./supabase";
 import {
   clearWidgetCache,

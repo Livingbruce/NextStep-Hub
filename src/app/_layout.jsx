@@ -1,3 +1,4 @@
+import { Image } from "expo-image";
 import {
   Slot,
   useRootNavigationState,
@@ -21,6 +22,7 @@ import {
 } from "react-native-safe-area-context";
 
 import { setupLocalNotifications } from "../../libs/localNotifications";
+import { isOffline } from "../../libs/network";
 import {
   clearOfflineSession,
   isOfflineSessionExpired,
@@ -29,7 +31,9 @@ import {
   saveOfflineSession,
   touchOfflineActivity,
 } from "../../libs/offlineSession";
+import { clearProgramsStorage } from "../../libs/programsSync";
 import { supabase } from "../../libs/supabase";
+import { clearAllWidgetCaches } from "../../libs/widgetCache";
 
 import CallModal from "../components/call/CallModal";
 import MiniCallBar from "../components/call/MiniCallBar";
@@ -87,9 +91,6 @@ function StatusBarGuard({ show, isResourcesHub }) {
   );
 }
 
-/**
- * Adds a timeout to Supabase requests.
- */
 function withTimeout(promise, label, timeout = SESSION_CHECK_TIMEOUT) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -108,9 +109,6 @@ function withTimeout(promise, label, timeout = SESSION_CHECK_TIMEOUT) {
   });
 }
 
-/**
- * Validate the access token with Supabase and retrieve the real profile.
- */
 async function getVerifiedUser(session) {
   if (!session?.access_token || !session?.user?.id) {
     return null;
@@ -185,13 +183,10 @@ function getRoleRoute(role) {
   switch (String(role || "").toLowerCase()) {
     case "client":
       return "/(client)";
-
     case "counselor":
       return "/(counselor)";
-
     case "admin":
       return "/(admin)";
-
     default:
       return "/(auth)/landing";
   }
@@ -239,7 +234,6 @@ function RootLayoutShell() {
 
   useEffect(() => {
     mountedRef.current = true;
-
     return () => {
       mountedRef.current = false;
     };
@@ -251,9 +245,7 @@ function RootLayoutShell() {
     });
   }, []);
 
-  /**
-   * 1. Restore and validate the existing session (with 3-day offline fallback).
-   */
+  // 1. Restore and validate existing session (with 3-day offline fallback).
   useEffect(() => {
     let active = true;
 
@@ -266,6 +258,17 @@ function RootLayoutShell() {
           ? await isOfflineSessionExpired(cachedOffline)
           : true;
 
+        if (await isOffline()) {
+          if (!active) return;
+          if (cachedOffline && !offlineExpired) {
+            setUser({ ...cachedOffline, offline: true });
+          } else {
+            if (cachedOffline) await clearOfflineSession();
+            setUser(null);
+          }
+          return;
+        }
+
         const {
           data: { session },
           error: sessionError,
@@ -274,9 +277,7 @@ function RootLayoutShell() {
           "Session restoration",
         );
 
-        if (sessionError) {
-          throw sessionError;
-        }
+        if (sessionError) throw sessionError;
 
         if (session?.user) {
           const verifiedUser = await getVerifiedUser(session);
@@ -306,9 +307,7 @@ function RootLayoutShell() {
         if (cachedOffline && !offlineExpired) {
           setUser({ ...cachedOffline, offline: true });
         } else {
-          if (cachedOffline) {
-            await clearOfflineSession();
-          }
+          if (cachedOffline) await clearOfflineSession();
           setUser(null);
         }
       } catch (error) {
@@ -324,30 +323,22 @@ function RootLayoutShell() {
         if (cachedOffline && !offlineExpired) {
           setUser({ ...cachedOffline, offline: true });
         } else {
-          if (cachedOffline) {
-            await clearOfflineSession();
-          }
+          if (cachedOffline) await clearOfflineSession();
           setUser(null);
         }
       } finally {
-        if (active) {
-          setIsSessionRestored(true);
-        }
+        if (active) setIsSessionRestored(true);
       }
     };
 
     if (!navigationState?.key) return undefined;
-
     restoreSession();
-
     return () => {
       active = false;
     };
   }, [navigationState?.key]);
 
-  /**
-   * 2. Listen for login, logout, token refresh, and account changes.
-   */
+  // 2. Listen for auth events (never drop offline users on transient null sessions).
   useEffect(() => {
     let active = true;
 
@@ -356,13 +347,15 @@ function RootLayoutShell() {
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
 
-      if (event === "SIGNED_OUT" || !session) {
+      if (event === "SIGNED_OUT") {
         authCheckIdRef.current += 1;
         dismissAudio();
         clearOfflineSession().catch(() => {});
         setUser(null);
         return;
       }
+
+      if (!session) return;
 
       if (
         event === "SIGNED_IN" ||
@@ -373,7 +366,6 @@ function RootLayoutShell() {
 
         Promise.resolve().then(async () => {
           const verifiedUser = await getVerifiedUser(session);
-
           if (!active || checkId !== authCheckIdRef.current) return;
 
           if (verifiedUser) {
@@ -390,9 +382,7 @@ function RootLayoutShell() {
     };
   }, [dismissAudio]);
 
-  /**
-   * 3. Monitor actual database changes to approval/suspension.
-   */
+  // 3. Monitor DB approval/suspension for staff.
   useEffect(() => {
     if (!user?.id || user.role === "client") return;
 
@@ -408,19 +398,15 @@ function RootLayoutShell() {
         },
         (payload) => {
           const updated = payload.new;
-
           if (!updated) return;
-
           if (
             typeof updated.approved !== "boolean" ||
             typeof updated.suspended !== "boolean"
           ) {
             return;
           }
-
           setUser((currentUser) => {
             if (!currentUser) return currentUser;
-
             return {
               ...currentUser,
               ...updated,
@@ -440,34 +426,22 @@ function RootLayoutShell() {
     };
   }, [user?.id, user?.role]);
 
-  /**
-   * 4. Central navigation guard.
-   */
+  // 4. Central navigation guard.
   useEffect(() => {
     if (!isSessionRestored || !navigationState?.key) return;
-
-    if (isResetPasswordScreen) {
-      return;
-    }
+    if (isResetPasswordScreen) return;
 
     if (!user) {
       const isAllowedAuthScreen =
         currentGroup === "(auth)" && AUTH_ENTRY_SCREENS.includes(currentScreen);
-
       if (!isAllowedAuthScreen) {
         router.replace("/(auth)/landing");
-        return;
       }
-
       return;
     }
 
     if (role === "client") {
-      if (currentGroup !== "(client)") {
-        router.replace("/(client)");
-        return;
-      }
-
+      if (currentGroup !== "(client)") router.replace("/(client)");
       return;
     }
 
@@ -482,33 +456,26 @@ function RootLayoutShell() {
     if (user.suspended === true) {
       if (currentScreen !== "suspendedScreen") {
         router.replace("/(auth)/suspendedScreen");
-        return;
       }
-
       return;
     }
 
     if (user.approved === false) {
       if (currentScreen !== "pendingApproval") {
         router.replace("/(auth)/pendingApproval");
-        return;
       }
-
       return;
     }
 
     const target = getRoleRoute(role);
-
     if (target === "/(auth)/landing") {
       router.replace(target);
       return;
     }
 
     const targetGroup = target.replace("/", "");
-
     if (currentGroup !== targetGroup) {
       router.replace(target);
-      return;
     }
   }, [
     user,
@@ -521,9 +488,7 @@ function RootLayoutShell() {
     router,
   ]);
 
-  /**
-   * 5. Login.
-   */
+  // 5. Login.
   const login = useCallback(async (email, role, profile = null) => {
     if (!profile?.id) {
       throw new Error("Your account profile could not be loaded.");
@@ -557,15 +522,23 @@ function RootLayoutShell() {
     setIsSessionRestored(true);
   }, []);
 
-  /**
-   * 6. Logout.
-   */
+  // 6. Logout + full cache cleanup.
   const logout = useCallback(async () => {
     const loggingOutUserId = user?.id;
 
     dismissAudio();
-    await clearOfflineSession();
     setUser(null);
+
+    await Promise.all([
+      clearOfflineSession().catch(() => {}),
+      loggingOutUserId
+        ? clearAllWidgetCaches(loggingOutUserId).catch(() => {})
+        : Promise.resolve(),
+      loggingOutUserId
+        ? clearProgramsStorage(loggingOutUserId).catch(() => {})
+        : Promise.resolve(),
+      Image.clearDiskCache().catch(() => {}),
+    ]);
 
     try {
       if (loggingOutUserId) {
@@ -586,24 +559,18 @@ function RootLayoutShell() {
       }
 
       const { error } = await supabase.auth.signOut();
-
       if (error) {
         console.error("[Auth] Supabase sign-out failed:", error);
         throw error;
       }
-
-      console.log("[Auth] Successfully logged out.");
     } catch (error) {
       console.error("[Auth] Logout error:", error);
     }
   }, [dismissAudio, user?.id]);
 
-  /**
-   * 7. Enforce 3-day offline expiry and reset timer when back online.
-   */
+  // 7. Enforce 3-day offline expiry and reset timer when back online.
   useEffect(() => {
     if (!isSessionRestored) return;
-
     let cancelled = false;
 
     const enforceExpiryOrSync = async () => {
@@ -611,13 +578,13 @@ function RootLayoutShell() {
       if (!record) return;
 
       if (await isOfflineSessionExpired(record)) {
-        if (!cancelled) {
-          await logout();
-        }
+        if (!cancelled) await logout();
         return;
       }
 
       await touchOfflineActivity();
+
+      if (await isOffline()) return;
 
       const {
         data: { session },
@@ -637,9 +604,7 @@ function RootLayoutShell() {
     };
 
     const appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState === "active") {
-        enforceExpiryOrSync();
-      }
+      if (nextState === "active") enforceExpiryOrSync();
     });
 
     const intervalId = setInterval(enforceExpiryOrSync, 60 * 1000);
@@ -651,18 +616,20 @@ function RootLayoutShell() {
     };
   }, [isSessionRestored, logout]);
 
-  /**
-   * 8. Manually refresh approval/suspension status.
-   */
+  // 8. Manually refresh approval/suspension status.
   const checkStatus = useCallback(async () => {
+    if (await isOffline()) {
+      throw new Error(
+        "You are offline. Connect to the internet to refresh account status.",
+      );
+    }
+
     const {
       data: { session },
       error: sessionError,
     } = await supabase.auth.getSession();
 
-    if (sessionError) {
-      throw sessionError;
-    }
+    if (sessionError) throw sessionError;
 
     if (!session?.user) {
       dismissAudio();
@@ -672,7 +639,6 @@ function RootLayoutShell() {
     }
 
     const freshUser = await getVerifiedUser(session);
-
     if (!freshUser) {
       throw new Error(
         "We couldn't verify your account. Check your internet connection and try again.",
@@ -695,26 +661,14 @@ function RootLayoutShell() {
         translucent
       />
 
-      <AuthContext.Provider
-        value={{
-          user,
-          login,
-          logout,
-          checkStatus,
-        }}
-      >
+      <AuthContext.Provider value={{ user, login, logout, checkStatus }}>
         <NotificationsProvider userId={user?.id}>
           <CallProvider userId={user?.id}>
             <IncomingCallProvider
               userId={user?.id}
               role={user?.role?.toLowerCase()}
             >
-              <View
-                style={{
-                  flex: 1,
-                  backgroundColor: PRELOADER_BACKGROUND,
-                }}
-              >
+              <View style={{ flex: 1, backgroundColor: PRELOADER_BACKGROUND }}>
                 <Slot />
 
                 <StatusBarGuard
@@ -728,9 +682,7 @@ function RootLayoutShell() {
                 {!isStartupDone && (
                   <Preloader
                     isReady={isAppReady}
-                    onFinish={() => {
-                      setIsStartupDone(true);
-                    }}
+                    onFinish={() => setIsStartupDone(true)}
                   />
                 )}
               </View>

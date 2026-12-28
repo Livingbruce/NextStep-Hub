@@ -1,6 +1,7 @@
+import { Image } from "expo-image";
 import { AppState } from "react-native";
+import { isOffline, isOnWiFi } from "./network";
 import { supabase } from "./supabase";
-
 import {
   clearAllWidgetCaches,
   getMemoryCache,
@@ -30,13 +31,11 @@ function getListeners(scope) {
   if (!listenersByScope.has(scope)) {
     listenersByScope.set(scope, new Set());
   }
-
   return listenersByScope.get(scope);
 }
 
 function notifyScope(scope, payload) {
   const listeners = getListeners(scope);
-
   listeners.forEach((fn) => {
     try {
       fn(payload);
@@ -48,9 +47,7 @@ function notifyScope(scope, payload) {
 
 export function subscribeDashboardScope(scope, listener) {
   const set = getListeners(scope);
-
   set.add(listener);
-
   return () => {
     set.delete(listener);
   };
@@ -70,7 +67,6 @@ export function normalizeSliceEnvelope(raw, fallbackData = null) {
     };
   }
 
-  // Backward compatibility with older cache entries.
   if (raw !== undefined && raw !== null) {
     return {
       data: raw,
@@ -86,33 +82,21 @@ export function normalizeSliceEnvelope(raw, fallbackData = null) {
 
 export function getCachedSliceSync(scope, userId, fallbackData = null) {
   if (!userId) {
-    return {
-      data: fallbackData,
-      error: null,
-    };
+    return { data: fallbackData, error: null };
   }
-
   const mem = getMemoryCache(scope, userId);
-
   return normalizeSliceEnvelope(mem, fallbackData);
 }
 
 export async function readCachedSliceAsync(scope, userId, fallbackData = null) {
   if (!userId) {
-    return {
-      data: fallbackData,
-      error: null,
-    };
+    return { data: fallbackData, error: null };
   }
-
   const mem = getMemoryCache(scope, userId);
-
   if (mem !== undefined && mem !== null) {
     return normalizeSliceEnvelope(mem, fallbackData);
   }
-
   const persisted = await readWidgetCache(scope, userId);
-
   return normalizeSliceEnvelope(persisted, fallbackData);
 }
 
@@ -132,10 +116,38 @@ async function saveSlice(scope, userId, data, error = null) {
     error,
   });
 
-  return {
-    data,
-    error,
-  };
+  return { data, error };
+}
+
+async function prefetchDiskImagesOnWiFi(urls) {
+  if (!(await isOnWiFi())) return;
+  const unique = [...new Set((urls || []).filter(Boolean))].slice(0, 3);
+  if (unique.length === 0) return;
+  Image.prefetch(unique, "disk").catch(() => {});
+}
+
+function isSessionEnded(sessionData, nowMs = Date.now()) {
+  if (!sessionData) return true;
+  const endIso = sessionData.endTime;
+  if (endIso) {
+    const endMs = new Date(endIso).getTime();
+    if (!Number.isNaN(endMs) && nowMs > endMs) return true;
+  } else if (sessionData.startTime) {
+    const startMs = new Date(sessionData.startTime).getTime();
+    if (!Number.isNaN(startMs) && nowMs > startMs + 2 * 60 * 60 * 1000) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function filterActivePrograms(programs, nowMs = Date.now()) {
+  if (!Array.isArray(programs)) return [];
+  return programs.filter((p) => {
+    if (!p?.ends_at) return true;
+    const endMs = new Date(p.ends_at).getTime();
+    return Number.isNaN(endMs) || endMs >= nowMs;
+  });
 }
 
 // -----------------------------------------------------
@@ -146,9 +158,7 @@ function formatFirstAndLastName(profile, fallbackName = "Client") {
   const first = (profile?.first_name || "").trim();
   const last = (profile?.surname || "").trim();
 
-  if (first && last) {
-    return `${first} ${last}`;
-  }
+  if (first && last) return `${first} ${last}`;
 
   const raw = (
     first ||
@@ -157,38 +167,24 @@ function formatFirstAndLastName(profile, fallbackName = "Client") {
     fallbackName ||
     ""
   ).trim();
-
   const parts = raw.split(/\s+/).filter(Boolean);
 
-  if (parts.length >= 2) {
-    return `${parts[0]} ${parts[parts.length - 1]}`;
-  }
-
+  if (parts.length >= 2) return `${parts[0]} ${parts[parts.length - 1]}`;
   return parts[0] || "Client";
 }
 
-// Used by the dashboard profile avatar.
 function getFirstAndLastInitials(displayName) {
   const parts = (displayName || "").trim().split(/\s+/).filter(Boolean);
-
-  if (parts.length >= 2) {
+  if (parts.length >= 2)
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  }
-
-  if (parts.length === 1) {
-    return parts[0][0].toUpperCase();
-  }
-
+  if (parts.length === 1) return parts[0][0].toUpperCase();
   return "C";
 }
 
 function formatSessionDate(iso) {
   if (!iso) return "";
-
   const d = new Date(iso);
-
   if (Number.isNaN(d.getTime())) return "";
-
   return d.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
@@ -199,46 +195,24 @@ function formatSessionDate(iso) {
 function formatSessionTime(startIso, endIso) {
   const s = startIso ? new Date(startIso) : null;
   const e = endIso ? new Date(endIso) : null;
-
-  const opts = {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  };
-
+  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
   const startStr =
     s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
-
   const endStr =
     e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
-
-  if (startStr && endStr) {
-    return `${startStr} - ${endStr}`;
-  }
-
+  if (startStr && endStr) return `${startStr} - ${endStr}`;
   return startStr;
 }
 
 function formatTimeRange(startIso, endIso) {
   const s = startIso ? new Date(startIso) : null;
   const e = endIso ? new Date(endIso) : null;
-
-  const opts = {
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  };
-
+  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
   const startStr =
     s && !Number.isNaN(s.getTime()) ? s.toLocaleTimeString("en-US", opts) : "";
-
   const endStr =
     e && !Number.isNaN(e.getTime()) ? e.toLocaleTimeString("en-US", opts) : "";
-
-  if (startStr && endStr) {
-    return `${startStr} – ${endStr}`;
-  }
-
+  if (startStr && endStr) return `${startStr} – ${endStr}`;
   return startStr || "Live now";
 }
 
@@ -246,19 +220,9 @@ function formatReason(apt) {
   const list = Array.isArray(apt?.reasons)
     ? apt.reasons.filter((r) => r && r !== "Other")
     : [];
-
-  if (apt?.other_reason?.trim()) {
-    list.push(apt.other_reason.trim());
-  }
-
-  if (list.length > 0) {
-    return list.join(", ");
-  }
-
-  if (apt?.session_goals?.trim()) {
-    return apt.session_goals.trim();
-  }
-
+  if (apt?.other_reason?.trim()) list.push(apt.other_reason.trim());
+  if (list.length > 0) return list.join(", ");
+  if (apt?.session_goals?.trim()) return apt.session_goals.trim();
   return "1-on-1 Guidance & Counseling";
 }
 
@@ -268,20 +232,16 @@ function formatReason(apt) {
 
 function getCounselorFirstName(profile) {
   const rawFirst = (profile?.first_name || "").trim();
-
   if (rawFirst) {
     const cleaned = rawFirst.replace(
       /^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i,
       "",
     );
-
     return cleaned.split(/\s+/)[0] || rawFirst;
   }
-
   const rawFull = (profile?.full_name || "")
     .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
     .trim();
-
   return rawFull.split(/\s+/)[0] || "Counselor";
 }
 
@@ -289,68 +249,44 @@ function getCounselorInitials(profile) {
   const first = (profile?.first_name || "")
     .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
     .trim();
-
   const last = (profile?.surname || "").trim();
-
-  if (first && last) {
-    return `${first[0]}${last[0]}`.toUpperCase();
-  }
+  if (first && last) return `${first[0]}${last[0]}`.toUpperCase();
 
   const parts = (profile?.full_name || "")
     .replace(/^(dr\.?|mr\.?|mrs\.?|ms\.?|prof\.?)\s+/i, "")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-
-  if (parts.length >= 2) {
+  if (parts.length >= 2)
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  }
-
-  if (parts.length === 1) {
-    return parts[0][0].toUpperCase();
-  }
-
+  if (parts.length === 1) return parts[0][0].toUpperCase();
   return "C";
 }
 
 function formatHostName(profile) {
   if (!profile) return "Counselor";
-
-  if (profile.full_name?.trim()) {
-    return profile.full_name.trim();
-  }
-
+  if (profile.full_name?.trim()) return profile.full_name.trim();
   const joined = [profile.first_name, profile.surname]
     .filter(Boolean)
     .join(" ")
     .trim();
-
   return joined || "Counselor";
 }
 
 function isAppointmentOngoing(apt, nowMs) {
   if (!apt) return false;
-
-  if (!["scheduled", "rescheduled"].includes(String(apt.status || ""))) {
+  if (!["scheduled", "rescheduled"].includes(String(apt.status || "")))
     return false;
-  }
 
   const startMs = apt.scheduled_start_time
     ? new Date(apt.scheduled_start_time).getTime()
     : NaN;
-
-  if (Number.isNaN(startMs) || nowMs < startMs) {
-    return false;
-  }
+  if (Number.isNaN(startMs) || nowMs < startMs) return false;
 
   if (apt.scheduled_end_time) {
     const endMs = new Date(apt.scheduled_end_time).getTime();
-
-    if (!Number.isNaN(endMs) && nowMs > endMs) {
-      return false;
-    }
+    if (!Number.isNaN(endMs) && nowMs > endMs) return false;
   }
-
   return true;
 }
 
@@ -360,12 +296,24 @@ function isAppointmentOngoing(apt, nowMs) {
 
 export async function verifyDashboardAuth(preferredUserId = null) {
   try {
+    const offline = await isOffline();
+    if (offline && preferredUserId) {
+      return {
+        session: null,
+        userId: preferredUserId,
+        error: null,
+      };
+    }
+
     const {
       data: { session },
       error,
     } = await supabase.auth.getSession();
 
     if (error) {
+      if (preferredUserId) {
+        return { session: null, userId: preferredUserId, error: null };
+      }
       return {
         session: null,
         userId: null,
@@ -374,21 +322,21 @@ export async function verifyDashboardAuth(preferredUserId = null) {
     }
 
     if (!session?.access_token || !session?.user?.id) {
-      return {
-        session: null,
-        userId: null,
-        error: null,
-      };
+      if (preferredUserId) {
+        return { session: null, userId: preferredUserId, error: null };
+      }
+      return { session: null, userId: null, error: null };
     }
-
-    const activeUserId = preferredUserId || session.user.id;
 
     return {
       session,
-      userId: activeUserId,
+      userId: preferredUserId || session.user.id,
       error: null,
     };
   } catch (err) {
+    if (preferredUserId) {
+      return { session: null, userId: preferredUserId, error: null };
+    }
     return {
       session: null,
       userId: null,
@@ -403,7 +351,6 @@ export async function verifyDashboardAuth(preferredUserId = null) {
 
 export async function syncProfileSlice(userId, fallbackName = "Client") {
   const defaultName = formatFirstAndLastName(null, fallbackName);
-
   const defaultData = {
     displayName: defaultName,
     initials: getFirstAndLastInitials(defaultName),
@@ -415,6 +362,10 @@ export async function syncProfileSlice(userId, fallbackName = "Client") {
     userId,
     defaultData,
   );
+
+  if (await isOffline()) {
+    return { data: previous.data || defaultData, error: null };
+  }
 
   try {
     const { data, error } = await supabase
@@ -433,19 +384,18 @@ export async function syncProfileSlice(userId, fallbackName = "Client") {
     }
 
     const nextName = formatFirstAndLastName(data, fallbackName);
-
     const nextAvatar = data?.avatar_url || null;
+    const nextData = {
+      displayName: nextName,
+      initials: getFirstAndLastInitials(nextName),
+      avatarUrl: nextAvatar,
+    };
 
-    return saveSlice(
-      DASHBOARD_SCOPES.PROFILE,
-      userId,
-      {
-        displayName: nextName,
-        initials: getFirstAndLastInitials(nextName),
-        avatarUrl: nextAvatar,
-      },
-      null,
-    );
+    if (nextAvatar) {
+      prefetchDiskImagesOnWiFi([nextAvatar]);
+    }
+
+    return saveSlice(DASHBOARD_SCOPES.PROFILE, userId, nextData, null);
   } catch (err) {
     return saveSlice(
       DASHBOARD_SCOPES.PROFILE,
@@ -466,6 +416,12 @@ export async function syncSessionSlice(userId) {
     userId,
     null,
   );
+
+  if (await isOffline()) {
+    const cachedSession =
+      previous.data && !isSessionEnded(previous.data) ? previous.data : null;
+    return { data: cachedSession, error: null };
+  }
 
   try {
     const { data: apt, error: aptError } = await supabase
@@ -505,20 +461,19 @@ export async function syncSessionSlice(userId) {
     }
 
     let counselorProfile = null;
-
     if (apt.counselor_id) {
       const { data: prof } = await supabase
         .from("profiles")
         .select("id, first_name, surname, full_name, avatar_url")
         .eq("id", apt.counselor_id)
         .maybeSingle();
-
       counselorProfile = prof || null;
     }
 
     const isPhone = apt.session_mode === "phone";
     const firstNameOnly = getCounselorFirstName(counselorProfile);
     const initials = getCounselorInitials(counselorProfile);
+    const counselorAvatar = counselorProfile?.avatar_url || null;
 
     const nextCard = {
       id: apt.id,
@@ -531,7 +486,7 @@ export async function syncSessionSlice(userId) {
           .filter(Boolean)
           .join(" ") ||
         firstNameOnly,
-      counselorAvatar: counselorProfile?.avatar_url || null,
+      counselorAvatar,
       initials,
       startTime: apt.scheduled_start_time || null,
       endTime: apt.scheduled_end_time || null,
@@ -545,6 +500,10 @@ export async function syncSessionSlice(userId) {
       status: apt.status,
       link: apt.session_link,
     };
+
+    if (counselorAvatar) {
+      prefetchDiskImagesOnWiFi([counselorAvatar]);
+    }
 
     return saveSlice(DASHBOARD_SCOPES.SESSION, userId, nextCard, null);
   } catch (err) {
@@ -562,16 +521,23 @@ export async function syncSessionSlice(userId) {
 // -----------------------------------------------------
 
 export async function syncProgramsSlice(userId) {
-  const defaultData = {
-    programs: [],
-    registeredIds: [],
-  };
-
+  const defaultData = { programs: [], registeredIds: [] };
   const previous = await readCachedSliceAsync(
     DASHBOARD_SCOPES.PROGRAMS,
     userId,
     defaultData,
   );
+
+  if (await isOffline()) {
+    const prevData = previous.data || defaultData;
+    return {
+      data: {
+        programs: filterActivePrograms(prevData.programs),
+        registeredIds: prevData.registeredIds || [],
+      },
+      error: null,
+    };
+  }
 
   try {
     const { data: programData, error: programError } = await supabase
@@ -593,9 +559,7 @@ export async function syncProgramsSlice(userId) {
     }
 
     const list = Array.isArray(programData) ? programData : [];
-
     let nextRegIds = [];
-
     const programIds = list.map((p) => p.id);
 
     if (programIds.length > 0) {
@@ -622,13 +586,12 @@ export async function syncProgramsSlice(userId) {
       }
     }
 
+    prefetchDiskImagesOnWiFi(list.map((p) => p.poster_url));
+
     return saveSlice(
       DASHBOARD_SCOPES.PROGRAMS,
       userId,
-      {
-        programs: list,
-        registeredIds: nextRegIds,
-      },
+      { programs: list, registeredIds: nextRegIds },
       null,
     );
   } catch (err) {
@@ -652,10 +615,16 @@ export async function syncActiveCallsSlice(userId) {
     [],
   );
 
+  if (await isOffline()) {
+    return {
+      data: Array.isArray(previous.data) ? previous.data : [],
+      error: null,
+    };
+  }
+
   try {
     const nowMs = Date.now();
     const ongoingItems = [];
-
     let sliceError = null;
 
     const { data: aptRows, error: aptError } = await supabase
@@ -685,11 +654,9 @@ export async function syncActiveCallsSlice(userId) {
       const liveApts = aptRows.filter((apt) =>
         isAppointmentOngoing(apt, nowMs),
       );
-
       const counselorIds = [
         ...new Set(liveApts.map((a) => a.counselor_id).filter(Boolean)),
       ];
-
       let counselorMap = {};
 
       if (counselorIds.length > 0) {
@@ -707,13 +674,10 @@ export async function syncActiveCallsSlice(userId) {
 
       for (const apt of liveApts) {
         const isPhone = apt.session_mode === "phone";
-
         const hostName = counselorMap[apt.counselor_id] || "Counselor";
-
         const reasonsList = Array.isArray(apt.reasons)
           ? apt.reasons.filter((r) => r && r !== "Other")
           : [];
-
         const topic =
           (reasonsList.length > 0 && reasonsList.join(", ")) ||
           apt.other_reason?.trim() ||
@@ -764,11 +728,9 @@ export async function syncActiveCallsSlice(userId) {
     } else if (Array.isArray(regs)) {
       for (const row of regs) {
         const prog = row?.program;
-
         if (!prog) continue;
 
         const locationType = String(prog.location_type || "").toLowerCase();
-
         const isVirtualProgram = [
           "virtual",
           "in_app_video",
@@ -776,7 +738,6 @@ export async function syncActiveCallsSlice(userId) {
           "phone",
           "audio",
         ].includes(locationType);
-
         const isLive = String(prog.call_status || "").toLowerCase() === "live";
 
         if (isVirtualProgram && isLive) {
@@ -837,11 +798,7 @@ export async function syncDashboardData({
   const auth = await verifyDashboardAuth(preferredUserId);
 
   if (!auth.userId) {
-    return {
-      userId: null,
-      authError: auth.error,
-      results: {},
-    };
+    return { userId: null, authError: auth.error, results: {} };
   }
 
   const targetScopes =
@@ -866,30 +823,19 @@ export async function syncDashboardData({
         if (scope === DASHBOARD_SCOPES.PROFILE) {
           return [scope, await syncProfileSlice(auth.userId, fallbackName)];
         }
-
         if (scope === DASHBOARD_SCOPES.SESSION) {
           return [scope, await syncSessionSlice(auth.userId)];
         }
-
         if (scope === DASHBOARD_SCOPES.PROGRAMS) {
           return [scope, await syncProgramsSlice(auth.userId)];
         }
-
         if (scope === DASHBOARD_SCOPES.ACTIVE_CALL) {
           return [scope, await syncActiveCallsSlice(auth.userId)];
         }
-
-        return [
-          scope,
-          {
-            data: null,
-            error: null,
-          },
-        ];
+        return [scope, { data: null, error: null }];
       });
 
       const entries = await Promise.all(tasks);
-
       return {
         userId: auth.userId,
         authError: auth.error,
@@ -901,7 +847,6 @@ export async function syncDashboardData({
   })();
 
   inFlightByKey.set(dedupKey, runPromise);
-
   return runPromise;
 }
 
@@ -910,26 +855,16 @@ export async function syncDashboardData({
 // -----------------------------------------------------
 
 export function attachDashboardLiveSync(userId, onSyncEvent) {
-  if (!userId) {
-    return () => {};
-  }
+  if (!userId) return () => {};
 
   const existing = realtimeByUser.get(userId);
-
   if (existing) {
     existing.refCount += 1;
-
-    if (onSyncEvent) {
-      existing.callbacks.add(onSyncEvent);
-    }
+    if (onSyncEvent) existing.callbacks.add(onSyncEvent);
 
     return () => {
       existing.refCount -= 1;
-
-      if (onSyncEvent) {
-        existing.callbacks.delete(onSyncEvent);
-      }
-
+      if (onSyncEvent) existing.callbacks.delete(onSyncEvent);
       if (existing.refCount <= 0) {
         existing.cleanup();
         realtimeByUser.delete(userId);
@@ -938,16 +873,11 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
   }
 
   const callbacks = new Set();
+  if (onSyncEvent) callbacks.add(onSyncEvent);
 
-  if (onSyncEvent) {
-    callbacks.add(onSyncEvent);
-  }
-
-  const trigger = (scopes) => {
-    syncDashboardData({
-      preferredUserId: userId,
-      scopes,
-    })
+  const trigger = async (scopes) => {
+    if (await isOffline()) return;
+    syncDashboardData({ preferredUserId: userId, scopes })
       .then((res) => {
         callbacks.forEach((cb) => {
           try {
@@ -996,22 +926,15 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
     )
     .on(
       "postgres_changes",
-      {
-        event: "*",
-        schema: "public",
-        table: "programs",
-      },
+      { event: "*", schema: "public", table: "programs" },
       () => trigger([DASHBOARD_SCOPES.PROGRAMS, DASHBOARD_SCOPES.ACTIVE_CALL]),
     )
     .subscribe();
 
   let appState = AppState.currentState;
-
   const appStateSub = AppState.addEventListener("change", (nextState) => {
     const prevState = appState;
-
     appState = nextState;
-
     if (prevState !== "active" && nextState === "active") {
       trigger(null);
     }
@@ -1022,23 +945,13 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
     supabase.removeChannel(channel);
   };
 
-  realtimeByUser.set(userId, {
-    refCount: 1,
-    callbacks,
-    cleanup,
-  });
+  realtimeByUser.set(userId, { refCount: 1, callbacks, cleanup });
 
   return () => {
     const entry = realtimeByUser.get(userId);
-
     if (!entry) return;
-
     entry.refCount -= 1;
-
-    if (onSyncEvent) {
-      entry.callbacks.delete(onSyncEvent);
-    }
-
+    if (onSyncEvent) entry.callbacks.delete(onSyncEvent);
     if (entry.refCount <= 0) {
       entry.cleanup();
       realtimeByUser.delete(userId);
@@ -1051,15 +964,11 @@ export function attachDashboardLiveSync(userId, onSyncEvent) {
 // -----------------------------------------------------
 
 export async function clearDashboardStorage(userId) {
-  if (typeof clearAllWidgetCaches === "function" && userId) {
+  if (userId) {
     await clearAllWidgetCaches(userId);
   }
 
   Object.values(DASHBOARD_SCOPES).forEach((scope) => {
-    notifyScope(scope, {
-      userId,
-      data: null,
-      error: null,
-    });
+    notifyScope(scope, { userId, data: null, error: null });
   });
 }

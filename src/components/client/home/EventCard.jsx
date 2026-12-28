@@ -1,12 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
   FlatList,
-  Image,
   Linking,
   Pressable,
   StyleSheet,
@@ -21,6 +21,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
+
 import {
   DASHBOARD_SCOPES,
   getCachedSliceSync,
@@ -28,6 +29,8 @@ import {
   subscribeDashboardScope,
   syncProgramsSlice,
 } from "../../../../libs/dashboardSync";
+
+import { isOffline } from "../../../../libs/network";
 import useJoinSession from "../../call/useJoinSession";
 import Skeleton from "./Skeleton";
 import { formatWhen } from "./time";
@@ -93,6 +96,7 @@ function getSessionAvailability(program, nowMs) {
   const startMs = program?.starts_at
     ? new Date(program.starts_at).getTime()
     : NaN;
+
   const isBeforeStartTime = !Number.isNaN(startMs) && startMs > nowMs;
 
   const isInAppSession =
@@ -107,41 +111,48 @@ function getSessionAvailability(program, nowMs) {
     : isBeforeStartTime;
 
   let blockedLabel = null;
+
   if (isBeforeStartTime) {
     blockedLabel = "Not time yet";
   } else if (isInAppSession && !isStarted) {
     blockedLabel = "Not started";
   }
 
-  return {
-    isJoinBlocked,
-    blockedLabel,
-  };
+  return { isJoinBlocked, blockedLabel };
 }
 
 function getProgramDaysCount(program) {
   if (!program) return 1;
+
   if (typeof program.total_days === "number" && program.total_days > 0) {
     return program.total_days;
   }
+
   if (Array.isArray(program.schedule) && program.schedule.length > 0) {
     return program.schedule.length;
   }
+
   if (program.starts_at && program.ends_at) {
     const start = new Date(program.starts_at);
     const end = new Date(program.ends_at);
+
     if (!Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())) {
       const diffDays = Math.ceil((end - start) / (1000 * 60 * 60 * 24));
+
       if (diffDays > 1) return diffDays;
     }
   }
+
   return 1;
 }
 
 function formatClockTime(value) {
   if (!value) return "";
+
   const d = new Date(value);
+
   if (Number.isNaN(d.getTime())) return "";
+
   return d.toLocaleTimeString("en-US", {
     hour: "numeric",
     minute: "2-digit",
@@ -151,8 +162,13 @@ function formatClockTime(value) {
 
 function formatDateLabel(value) {
   if (!value) return "";
+
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return String(value);
+
+  if (Number.isNaN(d.getTime())) {
+    return String(value);
+  }
+
   return d.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
@@ -167,25 +183,34 @@ function formatTimeRange(startsAt, endsAt) {
   if (startClock && endClock) {
     return `${startClock} – ${endClock}`;
   }
-  if (startClock) {
-    return startClock;
-  }
+
+  if (startClock) return startClock;
+
   return formatWhen(startsAt);
 }
 
 function EventCardSkeleton({ cardWidth, isCompact }) {
   const cardHeight = isCompact ? 182 : 192;
+
   return (
     <View
-      style={[styles.card, { width: cardWidth || "100%", height: cardHeight }]}
+      style={[
+        styles.card,
+        {
+          width: cardWidth || "100%",
+          height: cardHeight,
+        },
+      ]}
     >
       <View style={styles.innerRow}>
         <Skeleton width="36%" height={cardHeight} radius={0} />
+
         <View style={styles.details}>
           <View style={styles.topMeta}>
             <Skeleton width={70} height={20} radius={999} />
             <Skeleton width={86} height={12} radius={6} />
           </View>
+
           <Skeleton width="88%" height={18} radius={6} />
           <Skeleton width="64%" height={13} radius={6} />
           <Skeleton width="74%" height={13} radius={6} />
@@ -196,9 +221,14 @@ function EventCardSkeleton({ cardWidth, isCompact }) {
   );
 }
 
+// -----------------------------------------------------
+// SINGLE EVENT CARD
+// -----------------------------------------------------
+
 function SingleEventCard({
   program,
   registered,
+  offline = false,
   index = 0,
   cardStyle,
   cardWidth,
@@ -206,8 +236,16 @@ function SingleEventCard({
   onOpenLocation,
 }) {
   const { width } = useWindowDimensions();
-  const [imgError, setImgError] = useState(false);
+
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const posterUri = program?.poster_url || "";
+
+  const imageKey = `${posterUri}|${offline ? "1" : "0"}`;
+
+  const [failedKey, setFailedKey] = useState(null);
+
+  const imgError = Boolean(posterUri) && failedKey === imageKey;
 
   const isCompact = width < 375;
   const cardHeight = isCompact ? 182 : 192;
@@ -215,6 +253,7 @@ function SingleEventCard({
   const resolvedWidth = cardWidth || "100%";
 
   const loc = LOCATION[program.location_type] || LOCATION.virtual;
+
   const press = useSharedValue(1);
 
   const anim = useAnimatedStyle(() => ({
@@ -223,30 +262,39 @@ function SingleEventCard({
 
   useEffect(() => {
     if (!registered) return;
+
     const timer = setInterval(() => {
       setNowMs(Date.now());
     }, 30000);
+
     return () => clearInterval(timer);
   }, [registered]);
 
   const fee = program.is_paid
-    ? `${program.currency || "KES"} ${Number(program.amount || 0).toLocaleString()}`
+    ? `${program.currency || "KES"} ${Number(
+        program.amount || 0,
+      ).toLocaleString()}`
     : "Free";
 
   const { isJoinBlocked, blockedLabel } = getSessionAvailability(
     program,
     nowMs,
   );
-  const isButtonDisabled = Boolean(registered && isJoinBlocked);
 
-  const actionLabel = registered
-    ? isJoinBlocked
-      ? blockedLabel
-      : loc.action
-    : "Register Now";
+  const isButtonDisabled = Boolean(offline || (registered && isJoinBlocked));
+
+  const actionLabel = offline
+    ? "Offline"
+    : registered
+      ? isJoinBlocked
+        ? blockedLabel
+        : loc.action
+      : "Register Now";
 
   const daysCount = getProgramDaysCount(program);
+
   const dateLabel = program.date || formatDateLabel(program.starts_at);
+
   const timeRangeLabel =
     program.time || formatTimeRange(program.starts_at, program.ends_at);
 
@@ -256,7 +304,7 @@ function SingleEventCard({
       ? `${loc.label} • ${daysCount} days`
       : loc.label;
 
-  const hasPosterUri = Boolean(program.poster_url) && !imgError;
+  const hasPosterUri = Boolean(posterUri) && !imgError;
 
   const handleCtaPress = () => {
     if (isButtonDisabled) return;
@@ -275,7 +323,10 @@ function SingleEventCard({
       entering={FadeInDown.delay(index * 90).duration(500)}
       style={[
         styles.card,
-        { width: resolvedWidth, height: cardHeight },
+        {
+          width: resolvedWidth,
+          height: cardHeight,
+        },
         cardStyle,
         anim,
       ]}
@@ -298,10 +349,11 @@ function SingleEventCard({
         >
           {hasPosterUri ? (
             <Image
-              source={{ uri: program.poster_url }}
+              source={{ uri: posterUri }}
               style={styles.posterImage}
-              resizeMode="cover"
-              onError={() => setImgError(true)}
+              contentFit="cover"
+              cachePolicy="disk"
+              onError={() => setFailedKey(imageKey)}
             />
           ) : (
             <View style={styles.posterFallback}>
@@ -310,11 +362,13 @@ function SingleEventCard({
                 size={26}
                 color={PALETTE.accent}
               />
+
               <Text style={styles.fallbackLabel} numberOfLines={2}>
                 {program.category || "Event"}
               </Text>
             </View>
           )}
+
           <LinearGradient
             colors={[
               "rgba(251,250,248,0)",
@@ -377,6 +431,7 @@ function SingleEventCard({
                 size={14}
                 color={PALETTE.mutedText}
               />
+
               <Text style={styles.metaText} numberOfLines={1}>
                 {dateLabel}
               </Text>
@@ -390,6 +445,7 @@ function SingleEventCard({
                 size={14}
                 color={PALETTE.mutedText}
               />
+
               <Text style={styles.metaText} numberOfLines={1}>
                 {timeRangeLabel}
               </Text>
@@ -398,6 +454,7 @@ function SingleEventCard({
 
           <View style={styles.infoRow}>
             <Ionicons name={loc.icon} size={14} color={PALETTE.mutedText} />
+
             <Text style={styles.metaText} numberOfLines={1}>
               {locationSummary}
             </Text>
@@ -413,18 +470,23 @@ function SingleEventCard({
               disabled={isButtonDisabled}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityState={{ disabled: isButtonDisabled }}
+              accessibilityState={{
+                disabled: isButtonDisabled,
+              }}
             >
               <Text style={styles.actionBtnText} numberOfLines={1}>
                 {actionLabel}
               </Text>
+
               <Ionicons
                 name={
-                  registered
-                    ? isButtonDisabled
-                      ? "time-outline"
-                      : loc.actionIcon
-                    : "arrow-forward"
+                  offline
+                    ? "cloud-offline-outline"
+                    : registered
+                      ? isJoinBlocked
+                        ? "time-outline"
+                        : loc.actionIcon
+                      : "arrow-forward"
                 }
                 size={15}
                 color="#FFFFFF"
@@ -437,8 +499,13 @@ function SingleEventCard({
   );
 }
 
+// -----------------------------------------------------
+// EVENT CARD
+// -----------------------------------------------------
+
 export default function EventCard({
   userId = null,
+  offline = false,
   searchQuery = "",
   refreshTrigger = 0,
   program,
@@ -450,29 +517,54 @@ export default function EventCard({
   onOpenLocation,
 }) {
   const router = useRouter();
+
   const { width } = useWindowDimensions();
+
   const joinInApp = useJoinSession();
 
   const isStandaloneList = !program;
+
   const initialSlice = isStandaloneList
     ? getCachedSliceSync(DASHBOARD_SCOPES.PROGRAMS, userId, {
         programs: [],
         registeredIds: [],
       })
-    : { data: { programs: [], registeredIds: [] }, error: null };
+    : {
+        data: {
+          programs: [],
+          registeredIds: [],
+        },
+        error: null,
+      };
 
   const [programs, setPrograms] = useState(initialSlice.data?.programs || []);
+
   const [registeredIds, setRegisteredIds] = useState(
     () => new Set(initialSlice.data?.registeredIds || []),
   );
+
+  // Keep only the internally detected network state.
+  const [isNetworkOffline, setIsNetworkOffline] = useState(false);
+
+  // Derive the final offline state directly from the prop
+  // and the internally detected network state.
+  const isOfflineState = Boolean(offline || isNetworkOffline);
+
   const [loading, setLoading] = useState(
     isStandaloneList && Boolean(userId && !initialSlice.data?.programs?.length),
   );
 
   const isCompact = width < 375;
+
   const innerWidth = Math.max(280, Math.min(width - 32, 680));
+
   const peekCardWidth = Math.max(240, innerWidth - PEEK_WIDTH);
+
   const snapInterval = peekCardWidth + CARD_GAP;
+
+  // ---------------------------------------------------
+  // LOAD PROGRAMS
+  // ---------------------------------------------------
 
   const loadPrograms = useCallback(async () => {
     if (!isStandaloneList) return;
@@ -482,27 +574,41 @@ export default function EventCard({
         setPrograms([]);
         setRegisteredIds(new Set());
         setLoading(false);
+        setIsNetworkOffline(false);
         return;
       }
 
+      // Read cached data first for immediate rendering.
       const cached = await readCachedSliceAsync(
         DASHBOARD_SCOPES.PROGRAMS,
         userId,
-        { programs: [], registeredIds: [] },
+        {
+          programs: [],
+          registeredIds: [],
+        },
       );
 
       if (cached.data) {
         setPrograms(cached.data.programs || []);
+
         setRegisteredIds(new Set(cached.data.registeredIds || []));
+
         setLoading(false);
       } else {
         setLoading(true);
       }
 
+      // Check actual network connectivity.
+      const nowOffline = await isOffline();
+
+      setIsNetworkOffline(Boolean(nowOffline));
+
+      // Synchronize with Supabase.
       const result = await syncProgramsSlice(userId);
 
       if (result?.data) {
         setPrograms(result.data.programs || []);
+
         setRegisteredIds(new Set(result.data.registeredIds || []));
       }
     } catch (err) {
@@ -512,20 +618,31 @@ export default function EventCard({
     }
   }, [isStandaloneList, userId]);
 
+  // ---------------------------------------------------
+  // REFRESH WHEN SCREEN GETS FOCUS
+  // ---------------------------------------------------
+
   useFocusEffect(
     useCallback(() => {
       loadPrograms();
     }, [loadPrograms]),
   );
 
+  // ---------------------------------------------------
+  // SUBSCRIBE TO DASHBOARD UPDATES
+  // ---------------------------------------------------
+
   useEffect(() => {
     if (!isStandaloneList || !userId) return;
 
     return subscribeDashboardScope(DASHBOARD_SCOPES.PROGRAMS, (payload) => {
-      if (payload.userId && payload.userId !== userId) return;
+      if (payload.userId && payload.userId !== userId) {
+        return;
+      }
 
       if (payload.data) {
         setPrograms(payload.data.programs || []);
+
         setRegisteredIds(new Set(payload.data.registeredIds || []));
       }
 
@@ -533,7 +650,21 @@ export default function EventCard({
     });
   }, [isStandaloneList, userId]);
 
-  const handleDefaultAction = (item) => {
+  // ---------------------------------------------------
+  // DEFAULT PROGRAM ACTION
+  // ---------------------------------------------------
+
+  const handleDefaultAction = async (item) => {
+    const networkOffline = await isOffline();
+
+    setIsNetworkOffline(Boolean(networkOffline));
+
+    if (offline || networkOffline) {
+      Alert.alert("You're offline", "Reconnect to join or view live programs.");
+
+      return;
+    }
+
     if (onOpenLocation) {
       onOpenLocation(item);
       return;
@@ -559,18 +690,23 @@ export default function EventCard({
           ? "Session not due yet"
           : "Session not started",
         blockedLabel === "Not time yet" && starts_at
-          ? `This session is scheduled for ${formatDateLabel(starts_at)} at ${formatClockTime(starts_at)}.`
+          ? `This session is scheduled for ${formatDateLabel(
+              starts_at,
+            )} at ${formatClockTime(starts_at)}.`
           : "The host has not started this session yet. Please wait until it goes live.",
       );
+
       return;
     }
 
+    // In-app video/audio session.
     if (location_type === "in_app_video" || location_type === "in_app_audio") {
       if (call_status !== "live" && call_status !== "active") {
         Alert.alert(
           "Session not started",
-          "The host has not started this session yet. Please wait until it goes live.",
+          "The host has not started this session yet.",
         );
+
         return;
       }
 
@@ -582,12 +718,15 @@ export default function EventCard({
         subtitle: "Live program",
         video: location_type === "in_app_video",
       });
+
       return;
     }
 
+    // External virtual meeting.
     if (location_type === "virtual") {
       if (!location_details) {
         Alert.alert("Notice", "The meeting link is not yet available.");
+
         return;
       }
 
@@ -598,12 +737,15 @@ export default function EventCard({
       Linking.openURL(url).catch(() =>
         Alert.alert("Error", "Could not open the meeting link."),
       );
+
       return;
     }
 
+    // Phone session.
     if (location_type === "phone") {
       if (!location_details) {
         Alert.alert("Notice", "The phone number is not yet available.");
+
         return;
       }
 
@@ -612,9 +754,11 @@ export default function EventCard({
       Linking.openURL(`tel:${cleanPhone}`).catch(() =>
         Alert.alert("Error", "Could not initiate the call."),
       );
+
       return;
     }
 
+    // Physical venue.
     if (location_type === "physical") {
       Alert.alert(
         "Venue Location",
@@ -623,7 +767,21 @@ export default function EventCard({
     }
   };
 
-  const handleDefaultRegister = (item) => {
+  // ---------------------------------------------------
+  // DEFAULT REGISTRATION ACTION
+  // ---------------------------------------------------
+
+  const handleDefaultRegister = async (item) => {
+    const networkOffline = await isOffline();
+
+    setIsNetworkOffline(Boolean(networkOffline));
+
+    if (offline || networkOffline) {
+      Alert.alert("You're offline", "Reconnect to register for programs.");
+
+      return;
+    }
+
     if (onRegister) {
       onRegister(item);
       return;
@@ -642,11 +800,16 @@ export default function EventCard({
     });
   };
 
+  // ---------------------------------------------------
+  // INDIVIDUAL PROGRAM CARD
+  // ---------------------------------------------------
+
   if (!isStandaloneList) {
     return (
       <SingleEventCard
         program={program}
         registered={registered}
+        offline={isOfflineState}
         index={index}
         cardStyle={cardStyle}
         cardWidth={cardWidth}
@@ -656,9 +819,17 @@ export default function EventCard({
     );
   }
 
+  // ---------------------------------------------------
+  // LOADING STATE
+  // ---------------------------------------------------
+
   if (loading && programs.length === 0) {
     return <EventCardSkeleton cardWidth="100%" isCompact={isCompact} />;
   }
+
+  // ---------------------------------------------------
+  // SEARCH FILTER
+  // ---------------------------------------------------
 
   const q = String(searchQuery || "")
     .trim()
@@ -673,31 +844,42 @@ export default function EventCard({
       )
     : programs;
 
+  // ---------------------------------------------------
+  // EMPTY STATE
+  // ---------------------------------------------------
+
   if (visiblePrograms.length === 0) {
     return (
       <View style={styles.emptyCard}>
         <Text style={styles.emptyTitle}>No running program at the moment</Text>
+
         <Text style={styles.emptySubtitle}>
           There are no active or upcoming programs running right now. Check back
           soon or explore available sessions.
         </Text>
+
         <TouchableOpacity
           style={styles.emptyActionBtn}
           onPress={() => router.push("/programs")}
           activeOpacity={0.85}
         >
           <Text style={styles.emptyActionBtnText}>Browse Programs</Text>
+
           <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
     );
   }
 
+  // ---------------------------------------------------
+  // MULTIPLE PROGRAMS
+  // ---------------------------------------------------
+
   if (visiblePrograms.length > 1) {
     return (
       <FlatList
         data={visiblePrograms}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item) => String(item.id)}
         horizontal
         showsHorizontalScrollIndicator={false}
         decelerationRate="fast"
@@ -713,6 +895,7 @@ export default function EventCard({
           <SingleEventCard
             program={item}
             registered={registeredIds.has(item.id)}
+            offline={isOfflineState}
             index={idx}
             cardWidth={peekCardWidth}
             onRegister={handleDefaultRegister}
@@ -723,16 +906,25 @@ export default function EventCard({
     );
   }
 
+  // ---------------------------------------------------
+  // SINGLE PROGRAM
+  // ---------------------------------------------------
+
   return (
     <SingleEventCard
       program={visiblePrograms[0]}
       registered={registeredIds.has(visiblePrograms[0].id)}
+      offline={isOfflineState}
       index={0}
       onRegister={handleDefaultRegister}
       onOpenLocation={handleDefaultAction}
     />
   );
 }
+
+// -----------------------------------------------------
+// STYLES
+// -----------------------------------------------------
 
 const styles = StyleSheet.create({
   card: {
@@ -742,24 +934,31 @@ const styles = StyleSheet.create({
     borderColor: PALETTE.border,
     overflow: "hidden",
     shadowColor: PALETTE.support,
-    shadowOffset: { width: 0, height: 3 },
+    shadowOffset: {
+      width: 0,
+      height: 3,
+    },
     shadowOpacity: 0.08,
     shadowRadius: 8,
     elevation: 3,
   },
+
   innerRow: {
     flex: 1,
     flexDirection: "row",
   },
+
   posterBox: {
     overflow: "hidden",
     backgroundColor: PALETTE.accentSoft,
     marginRight: -1,
   },
+
   posterImage: {
     width: "100%",
     height: "100%",
   },
+
   posterFallback: {
     flex: 1,
     alignItems: "center",
@@ -767,12 +966,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 6,
   },
+
   fallbackLabel: {
     fontSize: 11,
     fontWeight: "700",
     color: PALETTE.support,
     textAlign: "center",
   },
+
   fadeOverlay: {
     position: "absolute",
     top: 0,
@@ -780,6 +981,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: 44,
   },
+
   details: {
     flex: 1,
     minWidth: 0,
@@ -787,23 +989,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     justifyContent: "space-between",
   },
+
   topMeta: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
     minWidth: 0,
   },
+
   pill: {
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
     flexShrink: 0,
   },
+
   pillText: {
     fontSize: 9,
     fontWeight: "800",
     letterSpacing: 0.25,
   },
+
   categoryLabel: {
     flex: 1,
     minWidth: 0,
@@ -811,6 +1017,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: PALETTE.mutedText,
   },
+
   title: {
     fontSize: 15.5,
     lineHeight: 19.5,
@@ -818,16 +1025,19 @@ const styles = StyleSheet.create({
     color: PALETTE.support,
     letterSpacing: -0.3,
   },
+
   titleCompact: {
     fontSize: 14,
     lineHeight: 18,
   },
+
   infoRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     minWidth: 0,
   },
+
   metaText: {
     flex: 1,
     minWidth: 0,
@@ -835,10 +1045,12 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     color: PALETTE.mutedText,
   },
+
   buttonRow: {
     flexDirection: "row",
     alignItems: "center",
   },
+
   actionBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -850,15 +1062,18 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 10,
   },
+
   actionBtnDisabled: {
     backgroundColor: "#94A3B8",
   },
+
   actionBtnText: {
     color: "#FFFFFF",
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "700",
   },
+
   emptyCard: {
     backgroundColor: PALETTE.cardBg,
     borderRadius: 18,
@@ -868,17 +1083,20 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 8,
   },
+
   emptyTitle: {
     fontSize: 14.5,
     fontWeight: "700",
     color: PALETTE.support,
   },
+
   emptySubtitle: {
     fontSize: 12.5,
     fontWeight: "400",
     color: PALETTE.mutedText,
     lineHeight: 17.5,
   },
+
   emptyActionBtn: {
     marginTop: 4,
     flexDirection: "row",
@@ -889,6 +1107,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
   },
+
   emptyActionBtnText: {
     color: "#FFFFFF",
     fontSize: 12.5,

@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
-  Image,
+  Alert,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -22,6 +23,7 @@ import {
   subscribeDashboardScope,
   syncSessionSlice,
 } from "../../../../libs/dashboardSync";
+import { isOffline } from "../../../../libs/network";
 import Skeleton from "./Skeleton";
 
 const PALETTE = {
@@ -48,10 +50,10 @@ function isSessionActiveNow(startIso, endIso, status, nowMs) {
   if (status === "pending_payment") return false;
 
   const startMs = startIso ? new Date(startIso).getTime() : NaN;
-  if (Number.isNaN(startMs)) return false;
 
-  const hasStarted = nowMs >= startMs;
-  if (!hasStarted) return false;
+  if (Number.isNaN(startMs) || nowMs < startMs) {
+    return false;
+  }
 
   if (endIso) {
     const endMs = new Date(endIso).getTime();
@@ -73,12 +75,14 @@ function SessionCardSkeleton({ isCompact, leftColWidth, avatarSize }) {
           radius={avatarSize / 2}
           style={{ marginBottom: 6 }}
         />
+
         <Skeleton
           width={56}
           height={12}
           radius={6}
           style={{ marginBottom: 4 }}
         />
+
         <Skeleton width={44} height={10} radius={5} />
       </View>
 
@@ -110,9 +114,9 @@ export default function SessionCard(props) {
 
 function SessionCardContent({
   userId = null,
+  offline = false,
   session = null,
   index = 0,
-  refreshTrigger = 0,
   onPress = null,
   onJoin = () => {},
   onBookPress = null,
@@ -129,12 +133,25 @@ function SessionCardContent({
 
   const [cardData, setCardData] = useState(initialSlice.data);
 
+  const [isNetworkOffline, setIsNetworkOffline] = useState(false);
+
+  const isOfflineState = Boolean(offline || isNetworkOffline);
+
   const [loading, setLoading] = useState(
     Boolean(userId && !initialSlice.data && !session),
   );
 
-  const [avatarError, setAvatarError] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const activeData = cardData ?? session;
+  const avatarUri =
+    typeof activeData?.counselorAvatar === "string"
+      ? activeData.counselorAvatar.trim()
+      : "";
+
+  const avatarKey = `${avatarUri}|${isOfflineState ? "1" : "0"}`;
+  const [failedAvatarKey, setFailedAvatarKey] = useState(null);
+  const avatarError = Boolean(avatarUri) && failedAvatarKey === avatarKey;
 
   const isCompact = width < 375;
   const leftColWidth = isCompact ? 88 : Math.min(115, Math.round(width * 0.26));
@@ -155,7 +172,11 @@ function SessionCardContent({
   }, []);
 
   const loadSession = useCallback(async () => {
-    if (!userId) return;
+    if (!userId) {
+      setCardData(session ?? null);
+      setLoading(false);
+      return;
+    }
 
     try {
       const cached = await readCachedSliceAsync(
@@ -171,40 +192,59 @@ function SessionCardContent({
         setLoading(true);
       }
 
+      const nowOffline = await isOffline();
+
+      setIsNetworkOffline(Boolean(nowOffline));
+
       const result = await syncSessionSlice(userId);
 
       setCardData(result?.data ?? null);
       setNowMs(Date.now());
-      setAvatarError(false);
     } catch (err) {
       console.error("SessionCard load error:", err);
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [userId, session]);
 
-  // Load when the screen becomes active.
-  // Changes to refreshTrigger also reload the session while focused.
   useFocusEffect(
     useCallback(() => {
-      loadSession();
+      let active = true;
+
+      const refresh = async () => {
+        if (!active) return;
+
+        await loadSession();
+      };
+
+      refresh();
+
+      return () => {
+        active = false;
+      };
     }, [loadSession]),
   );
 
   useEffect(() => {
     if (!userId) return;
 
-    return subscribeDashboardScope(DASHBOARD_SCOPES.SESSION, (payload) => {
-      if (payload.userId && payload.userId !== userId) return;
+    const unsubscribe = subscribeDashboardScope(
+      DASHBOARD_SCOPES.SESSION,
+      (payload) => {
+        if (payload.userId && payload.userId !== userId) {
+          return;
+        }
 
-      setCardData(payload.data ?? null);
-      setNowMs(Date.now());
-      setAvatarError(false);
-      setLoading(false);
-    });
+        setCardData(payload.data ?? null);
+
+        setNowMs(Date.now());
+
+        setLoading(false);
+      },
+    );
+
+    return unsubscribe;
   }, [userId]);
-
-  const activeData = cardData ?? session;
 
   if (loading && !activeData) {
     return (
@@ -239,8 +279,10 @@ function SessionCardContent({
             }
           }}
           activeOpacity={0.85}
+          accessibilityRole="button"
         >
           <Ionicons name="add" size={16} color="#FFFFFF" />
+
           <Text style={styles.emptyActionBtnText}>Book Appointment</Text>
         </TouchableOpacity>
       </View>
@@ -249,22 +291,20 @@ function SessionCardContent({
 
   const isVideo = Boolean(activeData.isVirtual);
 
-  const canJoin = isSessionActiveNow(
+  const isSessionLive = isSessionActiveNow(
     activeData.startTime || activeData.dateTime,
     activeData.endTime,
     activeData.status,
     nowMs,
   );
+  const canJoin = isSessionLive && !isOfflineState;
 
   const scheduleLabel =
     activeData.date && activeData.time
       ? `${activeData.date} · ${activeData.time}`
       : activeData.schedule || activeData.date || activeData.time || "";
 
-  const hasRemoteUri =
-    typeof activeData.counselorAvatar === "string" &&
-    activeData.counselorAvatar.trim().length > 0 &&
-    !avatarError;
+  const hasRemoteUri = Boolean(avatarUri) && !avatarError;
 
   const counselorFullName =
     activeData.counselorFullName || activeData.counselorName || "Counselor";
@@ -323,6 +363,8 @@ function SessionCardContent({
         accessibilityRole="button"
         accessibilityLabel="View upcoming session details"
       >
+        {/* COUNSELOR PROFILE */}
+
         <View style={[styles.leftColumn, { width: leftColWidth }]}>
           <View
             style={[
@@ -336,22 +378,34 @@ function SessionCardContent({
           >
             {hasRemoteUri ? (
               <Image
-                source={{ uri: activeData.counselorAvatar }}
-                style={[styles.avatar, { borderRadius: (avatarSize - 6) / 2 }]}
-                resizeMode="cover"
-                onError={() => setAvatarError(true)}
+                source={{ uri: avatarUri }}
+                style={[
+                  styles.avatar,
+                  {
+                    borderRadius: (avatarSize - 6) / 2,
+                  },
+                ]}
+                contentFit="cover"
+                cachePolicy="disk"
+                onError={() => {
+                  setFailedAvatarKey(avatarKey);
+                }}
               />
             ) : (
               <View
                 style={[
                   styles.initialsCircle,
-                  { borderRadius: (avatarSize - 6) / 2 },
+                  {
+                    borderRadius: (avatarSize - 6) / 2,
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.initialsText,
-                    { fontSize: isCompact ? 16 : 18 },
+                    {
+                      fontSize: isCompact ? 16 : 18,
+                    },
                   ]}
                   numberOfLines={1}
                 >
@@ -372,6 +426,8 @@ function SessionCardContent({
           ) : null}
         </View>
 
+        {/* SESSION DETAILS */}
+
         <View
           style={[styles.rightColumn, isCompact && styles.rightColumnCompact]}
         >
@@ -386,6 +442,7 @@ function SessionCardContent({
                 size={12}
                 color={PALETTE.support}
               />
+
               <Text style={styles.meansText} numberOfLines={1}>
                 {activeData.means}
               </Text>
@@ -399,6 +456,7 @@ function SessionCardContent({
                 size={13}
                 color={PALETTE.support}
               />
+
               <Text style={styles.dateTimeText} numberOfLines={1}>
                 {scheduleLabel}
               </Text>
@@ -407,10 +465,13 @@ function SessionCardContent({
 
           {!!activeData.reason && (
             <Text style={styles.reasonText} numberOfLines={2}>
-              <Text style={styles.reasonLabel}>Reason: </Text>
+              <Text style={styles.reasonLabel}>Reason:</Text>
+
               {activeData.reason}
             </Text>
           )}
+
+          {/* JOIN SESSION */}
 
           <View style={styles.actionRow}>
             <TouchableOpacity
@@ -418,24 +479,62 @@ function SessionCardContent({
               disabled={!canJoin}
               onPressIn={() => {
                 if (!canJoin) return;
+
                 press.set(withSpring(0.97));
               }}
               onPressOut={() => {
                 press.set(withSpring(1));
               }}
-              onPress={() => {
+              onPress={async () => {
                 if (!canJoin) return;
-                onJoin(activeData);
+
+                try {
+                  const networkOffline = await isOffline();
+
+                  if (offline || networkOffline) {
+                    if (networkOffline) {
+                      setIsNetworkOffline(true);
+                    }
+
+                    Alert.alert(
+                      "You're offline",
+                      "Reconnect to join your session.",
+                    );
+
+                    return;
+                  }
+
+                  onJoin(activeData);
+                } catch (error) {
+                  console.error("Session join network check failed:", error);
+
+                  Alert.alert(
+                    "Connection error",
+                    "Unable to verify your network connection. Please try again.",
+                  );
+                }
               }}
               activeOpacity={0.85}
-              accessibilityState={{ disabled: !canJoin }}
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: !canJoin,
+              }}
             >
               <Ionicons
-                name={isVideo ? "videocam" : "call"}
+                name={
+                  isOfflineState
+                    ? "cloud-offline-outline"
+                    : isVideo
+                      ? "videocam"
+                      : "call"
+                }
                 size={13}
                 color="#FFFFFF"
               />
-              <Text style={styles.joinButtonText}>Join Session</Text>
+
+              <Text style={styles.joinButtonText}>
+                {isOfflineState ? "Offline" : "Join Session"}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -454,14 +553,19 @@ const styles = StyleSheet.create({
     borderColor: PALETTE.border,
     padding: 13,
     shadowColor: PALETTE.support,
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: {
+      width: 0,
+      height: 2,
+    },
     shadowOpacity: 0.03,
     shadowRadius: 4,
     elevation: 1,
   },
+
   cardCompact: {
     padding: 10,
   },
+
   leftColumn: {
     alignItems: "center",
     justifyContent: "center",
@@ -469,6 +573,7 @@ const styles = StyleSheet.create({
     borderRightColor: "rgba(45, 38, 75, 0.08)",
     paddingRight: 10,
   },
+
   avatarContainer: {
     borderWidth: 2,
     borderColor: PALETTE.accent,
@@ -476,21 +581,25 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     marginBottom: 6,
   },
+
   avatar: {
     width: "100%",
     height: "100%",
   },
+
   initialsCircle: {
     flex: 1,
     backgroundColor: PALETTE.accentSoft,
     alignItems: "center",
     justifyContent: "center",
   },
+
   initialsText: {
     fontWeight: "800",
     color: PALETTE.accent,
     letterSpacing: 0.5,
   },
+
   counselorName: {
     width: "100%",
     fontSize: 12.5,
@@ -500,6 +609,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     marginBottom: 2,
   },
+
   appointmentId: {
     width: "100%",
     fontSize: 10,
@@ -507,21 +617,25 @@ const styles = StyleSheet.create({
     color: PALETTE.mutedText,
     textAlign: "center",
   },
+
   rightColumn: {
     flex: 1,
     paddingLeft: 12,
     justifyContent: "space-between",
     gap: 6,
   },
+
   rightColumnCompact: {
     paddingLeft: 9,
   },
+
   topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 6,
   },
+
   upcomingPill: {
     backgroundColor: PALETTE.accentSoft,
     paddingHorizontal: 7,
@@ -529,12 +643,14 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     flexShrink: 0,
   },
+
   upcomingText: {
     fontSize: 9,
     fontWeight: "800",
     color: PALETTE.accent,
     letterSpacing: 0.4,
   },
+
   meansBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -545,37 +661,44 @@ const styles = StyleSheet.create({
     gap: 4,
     flexShrink: 1,
   },
+
   meansText: {
     fontSize: 10.5,
     fontWeight: "600",
     color: PALETTE.support,
   },
+
   dateTimeRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
   },
+
   dateTimeText: {
     flex: 1,
     fontSize: 12.5,
     fontWeight: "700",
     color: PALETTE.support,
   },
+
   reasonText: {
     fontSize: 12,
     fontWeight: "500",
     color: PALETTE.mutedText,
     lineHeight: 16,
   },
+
   reasonLabel: {
     fontWeight: "700",
     color: PALETTE.support,
   },
+
   actionRow: {
     flexDirection: "row",
     justifyContent: "flex-end",
     marginTop: 2,
   },
+
   joinButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -585,15 +708,18 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     gap: 5,
   },
+
   joinButtonDisabled: {
     backgroundColor: PALETTE.disabledBg,
     opacity: 0.75,
   },
+
   joinButtonText: {
     color: "#FFFFFF",
     fontSize: 12.5,
     fontWeight: "700",
   },
+
   emptyCard: {
     width: "100%",
     backgroundColor: PALETTE.cardBg,
@@ -604,6 +730,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 6,
   },
+
   emptyIconBadge: {
     width: 36,
     height: 36,
@@ -613,17 +740,20 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 2,
   },
+
   emptyTitle: {
     fontSize: 14.5,
     fontWeight: "700",
     color: PALETTE.support,
   },
+
   emptySubtitle: {
     fontSize: 12.5,
     fontWeight: "400",
     color: PALETTE.mutedText,
     lineHeight: 17.5,
   },
+
   emptyActionBtn: {
     marginTop: 6,
     flexDirection: "row",
@@ -634,6 +764,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
   },
+
   emptyActionBtnText: {
     color: "#FFFFFF",
     fontSize: 12.5,
