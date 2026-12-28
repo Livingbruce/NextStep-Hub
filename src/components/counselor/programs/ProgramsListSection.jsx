@@ -69,14 +69,14 @@ export default function ProgramsListSection({
           index={index}
           past={program.status === "Past"}
           style={isWide ? { width: itemWidth } : undefined}
-          onEdit={() => onEdit(program)}
-          onDelete={() => onDelete(program)}
-          onViewParticipants={() => onViewParticipants(program.id)}
-          onGoLive={() => onGoLive(program)}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onViewParticipants={onViewParticipants}
+          onGoLive={onGoLive}
           invigilating={
             invigilating.has(program.id) && program.createdBy !== userId
           }
-          onJoin={() => onJoin(program)}
+          onJoin={onJoin}
         />
       ))}
     </View>

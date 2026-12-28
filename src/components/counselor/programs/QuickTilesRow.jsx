@@ -13,21 +13,29 @@ const QUICK_TILES = [
   { key: "events", label: "Events", icon: "calendar" },
 ];
 
-export default function QuickTilesRow({ activeKey, onSelect }) {
+export default function QuickTilesRow({ activeKey, onSelect, onOpenEvents }) {
   const { width } = useWindowDimensions();
   const isLarge = width >= 900;
+
+  const handlePress = (key) => {
+    if (key === "events") {
+      onOpenEvents?.();
+      return;
+    }
+    onSelect?.(activeKey === key ? null : key);
+  };
 
   return (
     <View style={[cp.quickRow, isLarge && { maxWidth: 880 }]}>
       {QUICK_TILES.map((item) => {
-        const active = activeKey === item.key;
+        const active = item.key !== "events" && activeKey === item.key;
         return (
           <PressableScale
             key={item.key}
             haptic
             containerStyle={{ flex: 1, minWidth: 0 }}
             style={[cp.quickTile, active && cp.quickTileActive]}
-            onPress={() => onSelect(active ? null : item.key)}
+            onPress={() => handlePress(item.key)}
           >
             <Ionicons
               name={item.icon}

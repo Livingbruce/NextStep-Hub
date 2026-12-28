@@ -20,6 +20,33 @@ import { isProgramOver } from "./schedule";
 
 const MENU_WIDTH = 196;
 
+export const LOCATION_TYPES = [
+  {
+    value: "physical",
+    label: "Physical",
+    icon: "location-outline",
+    placeholder: "Venue / address",
+  },
+  {
+    value: "virtual",
+    label: "Online meeting",
+    icon: "link-outline",
+    placeholder: "Meeting link (Zoom, Google Meet, etc.)",
+  },
+  {
+    value: "in_app_video",
+    label: "In-app video",
+    icon: "videocam-outline",
+    placeholder: "",
+  },
+  {
+    value: "in_app_audio",
+    label: "In-app audio",
+    icon: "call-outline",
+    placeholder: "",
+  },
+];
+
 const formatEventDateTime = (startsAt) => {
   const d = new Date(startsAt);
   if (Number.isNaN(d.getTime())) return "";
@@ -96,9 +123,9 @@ export default function CounselorProgramCard({
     });
   };
 
-  const runMenuAction = (fn) => {
+  const runMenuAction = (action) => {
     setMenuOpen(false);
-    fn?.();
+    action?.();
   };
 
   return (
@@ -158,7 +185,9 @@ export default function CounselorProgramCard({
             <PressableScale
               haptic
               disabled={invigilating && program.callStatus !== "live"}
-              onPress={() => (invigilating ? onJoin?.() : onGoLive?.())}
+              onPress={() =>
+                invigilating ? onJoin?.(program) : onGoLive?.(program)
+              }
               style={[
                 s.liveChip,
                 invigilating &&
@@ -207,7 +236,7 @@ export default function CounselorProgramCard({
               <>
                 <Pressable
                   style={s.menuItem}
-                  onPress={() => runMenuAction(onEdit)}
+                  onPress={() => runMenuAction(() => onEdit?.(program))}
                 >
                   <Ionicons name="pencil-outline" size={16} color={T.ink} />
                   <Text style={s.menuText}>Edit</Text>
@@ -215,7 +244,9 @@ export default function CounselorProgramCard({
 
                 <Pressable
                   style={s.menuItem}
-                  onPress={() => runMenuAction(onViewParticipants)}
+                  onPress={() =>
+                    runMenuAction(() => onViewParticipants?.(program.id))
+                  }
                 >
                   <Ionicons name="people-outline" size={16} color={T.ink} />
                   <Text style={s.menuText}>Participants ({count})</Text>
@@ -225,7 +256,7 @@ export default function CounselorProgramCard({
 
                 <Pressable
                   style={s.menuItem}
-                  onPress={() => runMenuAction(onDelete)}
+                  onPress={() => runMenuAction(() => onDelete?.(program))}
                 >
                   <Ionicons name="trash-outline" size={16} color={T.danger} />
                   <Text style={[s.menuText, { color: T.danger }]}>Delete</Text>
@@ -234,7 +265,9 @@ export default function CounselorProgramCard({
             ) : (
               <Pressable
                 style={s.menuItem}
-                onPress={() => runMenuAction(onViewParticipants)}
+                onPress={() =>
+                  runMenuAction(() => onViewParticipants?.(program.id))
+                }
               >
                 <Ionicons name="people-outline" size={16} color={T.ink} />
                 <Text style={s.menuText}>Participants ({count})</Text>

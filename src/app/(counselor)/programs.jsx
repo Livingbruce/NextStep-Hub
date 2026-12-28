@@ -233,9 +233,9 @@ export default function Programs() {
         } else if (quickFilter === "audio") {
           if (p.locationType !== "in_app_audio") return false;
         } else if (quickFilter === "books") {
-          if (p.locationType !== "physical") return false;
+          if (!p.category?.toLowerCase().includes("book")) return false;
         } else if (quickFilter === "events") {
-          if (p.locationType !== "virtual") return false;
+          if (!p.id) return false;
         }
 
         if (!q) return true;
@@ -252,17 +252,20 @@ export default function Programs() {
       );
   }, [mine, statusFilter, quickFilter, search]);
 
-  const selected = programs.find((p) => p.id === participantsId);
+  const selected = useMemo(
+    () => programs.find((p) => p.id === participantsId) || null,
+    [programs, participantsId],
+  );
 
   const openCreate = () => {
     setEditing(null);
     setFormOpen(true);
   };
 
-  const openEdit = (program) => {
+  const openEdit = useCallback((program) => {
     setEditing(program);
     setFormOpen(true);
-  };
+  }, []);
 
   const start = useCallback(
     async (program) => {
@@ -415,6 +418,7 @@ export default function Programs() {
 
       buzz(Haptics.NotificationFeedbackType.Success);
       setFormOpen(false);
+      setEditing(null);
       await refreshPrograms();
 
       if (unmatched.length) {
@@ -461,6 +465,9 @@ export default function Programs() {
                 await supabase.storage
                   .from("posters")
                   .remove([program.posterPath]);
+              }
+              if (participantsId === program.id) {
+                setParticipantsId(null);
               }
               setPrograms((prev) => prev.filter((p) => p.id !== program.id));
               buzz(Haptics.NotificationFeedbackType.Success);
@@ -558,7 +565,11 @@ export default function Programs() {
 
           <CreateResourceCard onPress={openCreate} />
 
-          <QuickTilesRow activeKey={quickFilter} onSelect={setQuickFilter} />
+          <QuickTilesRow
+            activeKey={quickFilter}
+            onSelect={setQuickFilter}
+            onOpenEvents={openCreate}
+          />
 
           <LibrarySection
             search={search}
@@ -605,7 +616,10 @@ export default function Programs() {
         open={formOpen}
         program={editing}
         saving={saving}
-        onClose={() => setFormOpen(false)}
+        onClose={() => {
+          setFormOpen(false);
+          setEditing(null);
+        }}
         onSubmit={handleSave}
       />
     </SafeAreaView>
