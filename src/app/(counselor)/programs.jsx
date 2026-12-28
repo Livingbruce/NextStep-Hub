@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons";
 import { decode } from "base64-arraybuffer";
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -6,30 +5,33 @@ import {
   Alert,
   RefreshControl,
   ScrollView,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
-import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { NOTIFICATION_TYPES, notifyAdmins } from "../../../libs/notifications";
 import { supabase } from "../../../libs/supabase";
 
 import useJoinSession from "../../components/call/useJoinSession";
-import AnimatedTabs from "../../components/client/appointments/AnimatedTabs";
-import PressableScale from "../../components/client/appointments/PressableScale";
-import ProgramsSkeleton from "../../components/client/programs/ProgramSkeleton";
-import CounselorProgramCard from "../../components/counselor/programs/CounselorProgramCard";
+import CreateResourceCard from "../../components/counselor/programs/CreateResourceCard";
+import LibrarySection from "../../components/counselor/programs/LibrarySection";
 import ParticipantsModal from "../../components/counselor/programs/ParticipantsModal";
 import ProgramFormModal from "../../components/counselor/programs/ProgramFormModal";
+import ProgramsHeader from "../../components/counselor/programs/ProgramsHeader";
+import ProgramsListSection from "../../components/counselor/programs/ProgramsListSection";
+import QuickTilesRow from "../../components/counselor/programs/QuickTilesRow";
 import { isProgramOver } from "../../components/counselor/programs/schedule";
+import StatsStrip from "../../components/counselor/programs/StatsStrip";
 import useProgramSync from "../../hooks/useProgramSync";
 import { useAuth } from "../_layout";
 
-import { cp } from "../../styles/(counselor)/programsUi";
+import {
+  programsStyles as cp,
+  PROGRAM_TOKENS as T,
+} from "../../styles/(counselor)/programs";
 
-const GAP = 16;
+const GAP = 14;
 
 const mapProgram = (row) => ({
   id: row.id,
@@ -39,36 +41,27 @@ const mapProgram = (row) => ({
   description: row.description || "",
   startsAt: row.starts_at,
   callStatus: row.call_status,
-
-  // Supported delivery types:
-  // physical | online | in_app
   locationType: row.location_type || "physical",
   locationDetails: row.location_details || "",
-
   isPaid: row.is_paid,
   amount: row.amount,
   currency: row.currency || "KES",
   posterUrl: row.poster_url,
   posterPath: row.poster_path,
-
   totalDays: row.total_days || 1,
   schedule: row.schedule || [],
   endsAt: row.ends_at,
-
   status: isProgramOver(row) ? "Past" : "Available",
-
   moderators: (row.program_moderators || []).map((m) => ({
     id: m.id,
     name: m.full_name,
     email: m.email,
     phone: m.phone_no,
   })),
-
   participants: (row.program_participants || [])
     .filter((p) => p.role !== "invigilator")
     .map((p) => {
       const c = Array.isArray(p.client) ? p.client[0] : p.client;
-
       return {
         id: p.id,
         name:
@@ -85,25 +78,25 @@ const mapProgram = (row) => ({
 
 export default function Programs() {
   const { width } = useWindowDimensions();
-
-  const cols = width >= 720 ? 2 : 1;
-  const itemWidth = cols === 2 ? "48.5%" : "100%";
+  const isWide = width >= 820;
+  const itemWidth = isWide ? "49%" : "100%";
 
   const join = useJoinSession();
   const { user } = useAuth();
-
   const userId = user?.id;
 
   const [programs, setPrograms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState("upcoming");
+
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [quickFilter, setQuickFilter] = useState(null);
+  const [search, setSearch] = useState("");
 
   const [participantsId, setParticipantsId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-
   const [invigilating, setInvigilating] = useState(new Set());
 
   const buzz = (type) => Haptics.notificationAsync(type).catch(() => {});
@@ -114,24 +107,13 @@ export default function Programs() {
       .select(
         `
         *,
-        program_moderators (
-          id,
-          full_name,
-          email,
-          phone_no
-        ),
+        program_moderators (id, full_name, email, phone_no),
         program_participants (
           id,
           status,
           role,
           client:profiles!program_participants_client_id_fkey (
-            id,
-            full_name,
-            first_name,
-            surname,
-            email,
-            phone_no,
-            county
+            id, full_name, first_name, surname, email, phone_no, county
           )
         )
       `,
@@ -141,7 +123,6 @@ export default function Programs() {
     if (error) throw error;
 
     let invigilatingIds = [];
-
     if (userId) {
       const { data: inv, error: invError } = await supabase
         .from("program_participants")
@@ -150,7 +131,6 @@ export default function Programs() {
         .eq("role", "invigilator");
 
       if (invError) throw invError;
-
       invigilatingIds = (inv || []).map((r) => r.program_id);
     }
 
@@ -171,7 +151,6 @@ export default function Programs() {
       applyProgramsResult(result);
     } catch (error) {
       console.error("Fetch programs error:", error);
-
       Alert.alert(
         "Couldn't load programs",
         error?.message || "Pull down to try again.",
@@ -184,37 +163,22 @@ export default function Programs() {
 
   useEffect(() => {
     let active = true;
-
     fetchPrograms()
-      .then((result) => {
-        if (active) {
-          applyProgramsResult(result);
-        }
-      })
+      .then((result) => active && applyProgramsResult(result))
       .catch((error) => {
-        if (active) {
-          console.error("Fetch programs error:", error);
-
-          Alert.alert(
-            "Couldn't load programs",
-            error?.message || "Pull down to try again.",
-          );
-        }
+        if (!active) return;
+        console.error("Fetch programs error:", error);
+        Alert.alert(
+          "Couldn't load programs",
+          error?.message || "Pull down to try again.",
+        );
       })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
+      .finally(() => active && setLoading(false));
 
     return () => {
       active = false;
     };
   }, [fetchPrograms, applyProgramsResult]);
-
-  useEffect(() => {
-    fetchPrograms();
-  }, [fetchPrograms]);
 
   useProgramSync(userId, refreshPrograms);
 
@@ -242,42 +206,53 @@ export default function Programs() {
 
   const mine = useMemo(
     () =>
-      programs.filter(
-        (p) => p.createdBy === user?.id || invigilating.has(p.id),
-      ),
-    [programs, invigilating, user?.id],
+      programs.filter((p) => p.createdBy === userId || invigilating.has(p.id)),
+    [programs, invigilating, userId],
   );
 
-  const available = useMemo(
-    () => mine.filter((p) => p.status === "Available"),
-    [mine],
-  );
-  const past = useMemo(
-    () =>
-      mine
-        .filter((p) => p.status === "Past")
-        .sort((a, b) => new Date(b.startsAt) - new Date(a.startsAt)),
-    [mine],
-  );
+  const stats = useMemo(() => {
+    const published = mine.filter((p) => p.status === "Available").length;
+    const drafts = mine.filter((p) => p.status === "Past").length;
+    const views = mine.reduce(
+      (sum, p) => sum + (p.participants?.length || 0),
+      0,
+    );
+    return { published, drafts, views };
+  }, [mine]);
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return mine
+      .filter((p) => {
+        if (statusFilter === "published" && p.status !== "Available")
+          return false;
+        if (statusFilter === "drafts" && p.status !== "Past") return false;
+
+        if (quickFilter === "video") {
+          if (p.locationType !== "in_app_video") return false;
+        } else if (quickFilter === "audio") {
+          if (p.locationType !== "in_app_audio") return false;
+        } else if (quickFilter === "books") {
+          if (p.locationType !== "physical") return false;
+        } else if (quickFilter === "events") {
+          if (p.locationType !== "virtual") return false;
+        }
+
+        if (!q) return true;
+        return (
+          p.title?.toLowerCase().includes(q) ||
+          p.category?.toLowerCase().includes(q) ||
+          p.locationDetails?.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) =>
+        statusFilter === "drafts"
+          ? new Date(b.startsAt) - new Date(a.startsAt)
+          : new Date(a.startsAt) - new Date(b.startsAt),
+      );
+  }, [mine, statusFilter, quickFilter, search]);
 
   const selected = programs.find((p) => p.id === participantsId);
-
-  const tabs = [
-    {
-      key: "upcoming",
-      label: "Upcoming",
-      count: available.length,
-    },
-    {
-      key: "past",
-      label: "Past",
-      count: past.length,
-    },
-  ];
-
-  /* ------------------------------------------------------------------ */
-  /* CREATE / EDIT                                                      */
-  /* ------------------------------------------------------------------ */
 
   const openCreate = () => {
     setEditing(null);
@@ -289,17 +264,13 @@ export default function Programs() {
     setFormOpen(true);
   };
 
-  /* ------------------------------------------------------------------ */
-  /* LIVE PROGRAM                                                       */
-  /* ------------------------------------------------------------------ */
-
   const start = useCallback(
     async (program) => {
       if (!program?.id) {
         Alert.alert("Unable to start session", "Invalid program ID.");
         return;
       }
-      const isHost = program.createdBy === user?.id;
+      const isHost = program.createdBy === userId;
       await join({
         kind: "program",
         roomId: program.id,
@@ -309,14 +280,7 @@ export default function Programs() {
         video: program.locationType === "in_app_video",
       });
     },
-    [join, user?.id],
-  );
-
-  const goLive = useCallback(
-    (program) => {
-      start(program);
-    },
-    [start],
+    [join, userId],
   );
 
   const handleSave = async (form) => {
@@ -325,11 +289,11 @@ export default function Programs() {
       setSaving(true);
 
       const {
-        data: { user },
+        data: { user: authUser },
         error: userError,
       } = await supabase.auth.getUser();
 
-      if (userError || !user) {
+      if (userError || !authUser) {
         Alert.alert(
           "Authentication error",
           "Your session has expired. Please log in again.",
@@ -337,28 +301,23 @@ export default function Programs() {
         return;
       }
 
-      /* Poster upload */
       const oldPath = editing?.posterPath || null;
-
       let posterUrl = editing?.posterUrl || null;
       let posterPath = oldPath;
       let removeOld = false;
 
       if (form.poster?.isNew) {
-        const path = `${user.id}/${Date.now()}.${form.poster.ext}`;
-
+        const path = `${authUser.id}/${Date.now()}.${form.poster.ext}`;
         const { error: uploadError } = await supabase.storage
           .from("posters")
           .upload(path, decode(form.poster.base64), {
             contentType: `image/${form.poster.ext}`,
             upsert: false,
           });
-
         if (uploadError) throw uploadError;
 
         posterUrl = supabase.storage.from("posters").getPublicUrl(path)
           .data.publicUrl;
-
         posterPath = path;
         removeOld = !!oldPath;
       } else if (!form.poster) {
@@ -366,25 +325,12 @@ export default function Programs() {
         posterPath = null;
         removeOld = !!oldPath;
       }
-      const locationType = form.locationType || "physical";
 
+      const locationType = form.locationType || "physical";
       const locationDetails =
         locationType === "physical" || locationType === "virtual"
           ? (form.locationDetails || "").trim()
           : "";
-
-      if (locationType === "physical" && !locationDetails) {
-        Alert.alert("Venue required", "Enter the physical venue or address.");
-        return;
-      }
-
-      if (locationType === "virtual" && !locationDetails) {
-        Alert.alert(
-          "Meeting link required",
-          "Enter the external meeting link.",
-        );
-        return;
-      }
 
       const payload = {
         title: form.title.trim(),
@@ -397,67 +343,53 @@ export default function Programs() {
           start: s.start.toISOString(),
           end: s.end.toISOString(),
         })),
-
         location_type: locationType,
         location_details: locationDetails || null,
-
         is_paid: form.isPaid,
         amount: form.isPaid ? parseFloat(form.amount) : null,
-
         poster_url: posterUrl,
         poster_path: posterPath,
         moderator_count: form.moderators.length,
       };
 
       let programId = editing?.id;
-
       if (editing) {
         const { data, error } = await supabase
           .from("programs")
           .update(payload)
           .eq("id", editing.id)
           .select("id");
-
         if (error) throw error;
-
         if (!data?.length) {
           throw new Error("You do not have permission to edit this program.");
         }
       } else {
         const { data, error } = await supabase
           .from("programs")
-          .insert({
-            ...payload,
-            created_by: user.id,
-          })
+          .insert({ ...payload, created_by: authUser.id })
           .select("id")
           .single();
-
         if (error) throw error;
-
         programId = data.id;
       }
 
-      /* Replace moderators */
       if (editing) {
         const { error } = await supabase
           .from("program_moderators")
           .delete()
           .eq("program_id", programId);
-
         if (error) throw error;
       }
 
       if (form.moderators.length > 0) {
         const { error } = await supabase.from("program_moderators").insert(
-          form.moderators.map((moderator) => ({
+          form.moderators.map((m) => ({
             program_id: programId,
-            full_name: moderator.name.trim(),
-            email: moderator.email.trim().toLowerCase(),
-            phone_no: moderator.phone.trim(),
+            full_name: m.name.trim(),
+            email: m.email.trim().toLowerCase(),
+            phone_no: m.phone.trim(),
           })),
         );
-
         if (error) throw error;
       }
 
@@ -468,12 +400,10 @@ export default function Programs() {
       if (syncError) throw syncError;
       unmatched = missing || [];
 
-      /* Remove replaced poster */
       if (removeOld && oldPath) {
         await supabase.storage.from("posters").remove([oldPath]);
       }
 
-      /* Notify admins about new programs */
       if (!editing) {
         await notifyAdmins({
           type: NOTIFICATION_TYPES.NEW_PROGRAM,
@@ -484,7 +414,6 @@ export default function Programs() {
       }
 
       buzz(Haptics.NotificationFeedbackType.Success);
-
       setFormOpen(false);
       await refreshPrograms();
 
@@ -496,10 +425,7 @@ export default function Programs() {
       }
     } catch (error) {
       console.error("Save program error:", error);
-
-      buzz(Haptics.NotificationFeedbackType.Success);
       refreshPrograms();
-
       Alert.alert(
         "Save failed",
         error?.message || "Could not save the program.",
@@ -514,10 +440,7 @@ export default function Programs() {
       "Delete program",
       "Its participants and moderators will be removed too.",
       [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
+        { text: "Cancel", style: "cancel" },
         {
           text: "Delete",
           style: "destructive",
@@ -528,25 +451,18 @@ export default function Programs() {
                 .delete()
                 .eq("id", program.id)
                 .select("id");
-
               if (error) throw error;
-
               if (!data?.length) {
                 throw new Error(
                   "You do not have permission to delete this program.",
                 );
               }
-
               if (program.posterPath) {
                 await supabase.storage
                   .from("posters")
                   .remove([program.posterPath]);
               }
-
-              setPrograms((previous) =>
-                previous.filter((p) => p.id !== program.id),
-              );
-
+              setPrograms((prev) => prev.filter((p) => p.id !== program.id));
               buzz(Haptics.NotificationFeedbackType.Success);
             } catch (error) {
               Alert.alert(
@@ -567,15 +483,10 @@ export default function Programs() {
         .update({ status: "participated" })
         .eq("id", id)
         .select("id");
-
       if (error) throw error;
-
-      if (!data?.length) {
-        throw new Error("Could not update this participant.");
-      }
-
+      if (!data?.length) throw new Error("Could not update this participant.");
       buzz(Haptics.NotificationFeedbackType.Success);
-      fetchPrograms();
+      refreshPrograms();
     } catch (error) {
       Alert.alert("Update failed", error?.message || "Please try again.");
     }
@@ -586,10 +497,7 @@ export default function Programs() {
       "Remove participant",
       "Remove this client from the registered list?",
       [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
+        { text: "Cancel", style: "cancel" },
         {
           text: "Remove",
           style: "destructive",
@@ -600,13 +508,10 @@ export default function Programs() {
                 .delete()
                 .eq("id", id)
                 .select("id");
-
               if (error) throw error;
-
               if (!data?.length) {
                 throw new Error("Could not remove this participant.");
               }
-
               refreshPrograms();
             } catch (error) {
               Alert.alert(
@@ -620,97 +525,71 @@ export default function Programs() {
     );
   };
 
-  const rows = tab === "upcoming" ? available : past;
-
-  const isPast = tab === "past";
-
-  const body = loading ? (
-    <ProgramsSkeleton count={cols * 2} itemWidth={itemWidth} gap={GAP} />
-  ) : rows.length === 0 ? (
-    <View key={`empty-${tab}`} style={cp.empty}>
-      <Animated.View
-        entering={ZoomIn.duration(400).springify().damping(12)}
-        style={cp.emptyCircle}
-      >
-        <Ionicons
-          name={isPast ? "time-outline" : "calendar-outline"}
-          size={40}
-          color="#1E3A8A"
-        />
-      </Animated.View>
-
-      <Animated.Text entering={FadeIn.delay(150)} style={cp.emptyTitle}>
-        {isPast ? "No past programs" : "No upcoming programs"}
-      </Animated.Text>
-
-      <Animated.Text entering={FadeIn.delay(220)} style={cp.emptyText}>
-        {isPast
-          ? "Programs you've run will be archived here."
-          : "Create a workshop or mentorship event for clients to join."}
-      </Animated.Text>
-
-      {!isPast && (
-        <PressableScale haptic style={cp.newBtn} onPress={openCreate}>
-          <Ionicons name="add" size={18} color="#FFFFFF" />
-          <Text style={cp.newBtnText}>New program</Text>
-        </PressableScale>
-      )}
-    </View>
-  ) : (
-    <View key={tab} style={[cp.grid, { gap: GAP }]}>
-      {rows.map((program, index) => (
-        <CounselorProgramCard
-          key={program.id}
-          program={program}
-          index={index}
-          past={isPast}
-          style={{ width: itemWidth }}
-          onEdit={() => openEdit(program)}
-          onDelete={() => handleDelete(program)}
-          onViewParticipants={() => setParticipantsId(program.id)}
-          onGoLive={() => goLive(program)}
-          invigilating={
-            invigilating.has(program.id) && program.createdBy !== user?.id
-          }
-          onJoin={() => start(program)}
-        />
-      ))}
-    </View>
-  );
+  const avatarUrl =
+    user?.user_metadata?.avatar_url || user?.user_metadata?.picture || null;
+  const initials = (user?.user_metadata?.full_name || user?.email || "C")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
 
   return (
     <SafeAreaView style={cp.container} edges={["top"]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={cp.scrollContent}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#1E3A8A"
-            colors={["#1E3A8A"]}
+            tintColor={T.accent}
+            colors={[T.accent]}
           />
         }
       >
         <View style={cp.content}>
-          <View style={cp.headerRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={cp.title}>Mentorship programs</Text>
+          <ProgramsHeader avatarUrl={avatarUrl} initials={initials} />
 
-              <Text style={cp.subtitle}>
-                Create events and track attendance
-              </Text>
-            </View>
+          <StatsStrip
+            published={stats.published}
+            drafts={stats.drafts}
+            views={stats.views}
+          />
 
-            <PressableScale haptic style={cp.newBtn} onPress={openCreate}>
-              <Ionicons name="add" size={18} color="#FFFFFF" />
-              <Text style={cp.newBtnText}>New</Text>
-            </PressableScale>
-          </View>
+          <CreateResourceCard onPress={openCreate} />
 
-          <AnimatedTabs tabs={tabs} active={tab} onChange={setTab} />
+          <QuickTilesRow activeKey={quickFilter} onSelect={setQuickFilter} />
 
-          {body}
+          <LibrarySection
+            search={search}
+            onSearchChange={setSearch}
+            statusFilter={statusFilter}
+            onStatusChange={setStatusFilter}
+            onViewAll={() => {
+              setQuickFilter(null);
+              setStatusFilter("all");
+              setSearch("");
+            }}
+          />
+
+          <ProgramsListSection
+            loading={loading}
+            programs={filteredRows}
+            userId={userId}
+            invigilating={invigilating}
+            isWide={isWide}
+            itemWidth={itemWidth}
+            gap={GAP}
+            hasFilters={Boolean(
+              search || quickFilter || statusFilter !== "all",
+            )}
+            onCreate={openCreate}
+            onEdit={openEdit}
+            onDelete={handleDelete}
+            onViewParticipants={setParticipantsId}
+            onGoLive={start}
+            onJoin={start}
+          />
         </View>
       </ScrollView>
 

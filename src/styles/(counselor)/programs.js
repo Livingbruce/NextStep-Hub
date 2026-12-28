@@ -1,549 +1,463 @@
-import { StyleSheet } from "react-native";
+import { Platform, StyleSheet } from "react-native";
 
-export const styles = StyleSheet.create({
+const SANS = Platform.select({
+  ios: "System",
+  android: "sans-serif",
+  default: "Inter, System, sans-serif",
+});
+
+const SANS_MEDIUM = Platform.select({
+  ios: "System",
+  android: "sans-serif-medium",
+  default: "Inter, System, sans-serif",
+});
+
+export const PROGRAM_TOKENS = {
+  bg: "#F5F2EB",
+  surface: "#FCFBF7",
+  surfaceAlt: "#ECE7DC",
+  ink: "#162420",
+  inkMuted: "#556560",
+  inkSubtle: "#7A8984",
+  border: "#E1DDD2",
+  accent: "#2E7D6B",
+  accentSoft: "#DFECE5",
+  accentDeep: "#256858",
+  amber: "#A9791F",
+  amberSoft: "#FDF3DC",
+  danger: "#B91C1C",
+  dangerSoft: "#FEE2E2",
+  info: "#2563EB",
+  infoSoft: "#EAF1FE",
+  radiusCard: 20,
+  radiusControl: 12,
+  maxContentWidth: 1100,
+};
+
+export const programsStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
-  },
-  header: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    backgroundColor: "#FFFFFF",
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2E8F0",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  headerText: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-  addBtn: {
-    backgroundColor: "#16A34A",
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 4,
-  },
-  addBtnText: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "700",
+    backgroundColor: PROGRAM_TOKENS.bg,
   },
   scrollContent: {
-    padding: 20,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 44,
+    alignItems: "center",
   },
-  loader: {
-    marginTop: 40,
-  },
-  section: {
-    marginBottom: 24,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#0F172A",
-    marginBottom: 12,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: "#64748B",
-    fontStyle: "italic",
+  content: {
+    width: "100%",
+    maxWidth: PROGRAM_TOKENS.maxContentWidth,
   },
 
-  // Program Card
-  programCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginBottom: 16,
-    shadowColor: "#0F172A",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  posterThumb: {
-    width: "100%",
-    height: 150,
-    borderRadius: 10,
-    marginBottom: 12,
-    backgroundColor: "#E2E8F0",
-  },
-  cardTop: {
+  // Header + Avatar
+  headerRow: {
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 14,
+  },
+  title: {
+    fontFamily: SANS,
+    fontSize: 30,
+    fontWeight: "800",
+    color: PROGRAM_TOKENS.ink,
+    letterSpacing: -0.7,
+    fontStyle: "normal",
+  },
+  subtitle: {
+    fontFamily: SANS,
+    fontSize: 13.5,
+    color: PROGRAM_TOKENS.inkMuted,
+    marginTop: 2,
+    fontStyle: "normal",
+  },
+  avatarWrap: {
+    position: "relative",
+    width: 48,
+    height: 48,
+  },
+  avatarImg: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: PROGRAM_TOKENS.surfaceAlt,
+  },
+  avatarFallback: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: PROGRAM_TOKENS.accentSoft,
     alignItems: "center",
-    marginBottom: 8,
+    justifyContent: "center",
   },
-  categoryBadge: {
-    backgroundColor: "#EFF6FF",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-    flexShrink: 1,
-    marginRight: 8,
-  },
-  categoryText: {
-    fontSize: 12,
-    color: "#1E3A8A",
-    fontWeight: "600",
-  },
-  dateText: {
-    fontSize: 12,
-    color: "#64748B",
-  },
-  programTitle: {
-    fontSize: 17,
+  avatarFallbackText: {
+    fontFamily: SANS_MEDIUM,
+    fontSize: 16,
     fontWeight: "700",
-    color: "#0F172A",
-    marginBottom: 6,
+    color: PROGRAM_TOKENS.accentDeep,
   },
-  metaRow: {
+  onlineDot: {
+    position: "absolute",
+    right: 1,
+    bottom: 1,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: "#22C55E",
+    borderWidth: 2,
+    borderColor: PROGRAM_TOKENS.bg,
+  },
+
+  // 3-column Stats Strip
+  statsStrip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginBottom: 8,
+    backgroundColor: PROGRAM_TOKENS.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: PROGRAM_TOKENS.border,
+    paddingVertical: 13,
+    paddingHorizontal: 6,
+    marginBottom: 14,
   },
-  locationText: {
+  statCell: {
     flex: 1,
-    fontSize: 13,
-    color: "#475569",
-  },
-  tagRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+    paddingHorizontal: 4,
   },
-  tag: {
+  statIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: PROGRAM_TOKENS.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  statTextCol: {
+    flexShrink: 1,
+  },
+  statDivider: {
+    width: 1,
+    height: 34,
+    backgroundColor: PROGRAM_TOKENS.border,
+  },
+  statValue: {
+    fontFamily: SANS,
+    fontSize: 18,
+    fontWeight: "800",
+    color: PROGRAM_TOKENS.ink,
+    lineHeight: 21,
+    fontStyle: "normal",
+  },
+  statLabel: {
+    fontFamily: SANS,
+    fontSize: 11.5,
+    fontWeight: "500",
+    color: PROGRAM_TOKENS.inkMuted,
+    fontStyle: "normal",
+  },
+
+  // Hero Banner
+  heroCard: {
+    backgroundColor: "#E4EFE8",
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#CFE0D5",
+    padding: 18,
+    marginBottom: 12,
+    overflow: "hidden",
+  },
+  heroTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  heroPlusCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#5C8D7B",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroTitle: {
+    fontFamily: SANS,
+    fontSize: 18,
+    fontWeight: "700",
+    color: PROGRAM_TOKENS.ink,
+    letterSpacing: -0.3,
+    fontStyle: "normal",
+  },
+  heroSubtitle: {
+    fontFamily: SANS,
+    fontSize: 13,
+    color: PROGRAM_TOKENS.inkMuted,
+    marginTop: 2,
+    lineHeight: 18,
+    fontStyle: "normal",
+  },
+  heroHintRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginTop: 14,
+    marginBottom: 14,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(37, 104, 88, 0.12)",
+  },
+  heroHintText: {
+    fontFamily: SANS,
+    fontSize: 13,
+    fontWeight: "500",
+    color: PROGRAM_TOKENS.accentDeep,
+    fontStyle: "normal",
+  },
+  heroCta: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: PROGRAM_TOKENS.accentDeep,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 999,
+  },
+  heroCtaText: {
+    fontFamily: SANS_MEDIUM,
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+    fontStyle: "normal",
+  },
+  quickRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+    marginBottom: 20,
+    width: "100%",
+  },
+  quickTile: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: "#EAECE4",
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+  },
+  quickTileActive: {
+    backgroundColor: PROGRAM_TOKENS.accentSoft,
+    borderWidth: 1,
+    borderColor: PROGRAM_TOKENS.accent,
+  },
+  quickTileText: {
+    fontFamily: SANS_MEDIUM,
+    fontSize: 12,
+    fontWeight: "600",
+    color: PROGRAM_TOKENS.ink,
+    fontStyle: "normal",
+    textAlign: "center",
+  },
+  quickTileTextActive: {
+    color: PROGRAM_TOKENS.accentDeep,
+  },
+
+  // Section Header + Search + Filter Chips
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  sectionTitleWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  sectionBar: {
+    width: 4,
+    height: 18,
+    borderRadius: 2,
+    backgroundColor: PROGRAM_TOKENS.accentDeep,
+  },
+  sectionTitle: {
+    fontFamily: SANS,
+    fontSize: 19,
+    fontWeight: "700",
+    color: PROGRAM_TOKENS.ink,
+    letterSpacing: -0.3,
+    fontStyle: "normal",
+  },
+  sectionLink: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
   },
-  tagText: {
-    fontSize: 11,
-    fontWeight: "700",
+  sectionLinkText: {
+    fontFamily: SANS_MEDIUM,
+    fontSize: 13.5,
+    fontWeight: "600",
+    color: PROGRAM_TOKENS.ink,
+    fontStyle: "normal",
   },
-  freeTag: {
-    backgroundColor: "#DCFCE7",
-  },
-  freeTagText: {
-    color: "#15803D",
-  },
-  paidTag: {
-    backgroundColor: "#FEF3C7",
-  },
-  paidTagText: {
-    color: "#B45309",
-  },
-  infoTag: {
-    backgroundColor: "#F1F5F9",
-  },
-  infoTagText: {
-    color: "#475569",
-  },
-  descriptionText: {
-    fontSize: 13,
-    color: "#64748B",
-    lineHeight: 18,
-    marginBottom: 16,
-  },
-  cardActions: {
+  searchBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    backgroundColor: PROGRAM_TOKENS.surface,
+    borderWidth: 1,
+    borderColor: PROGRAM_TOKENS.border,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    marginBottom: 12,
   },
-  viewParticipantsBtn: {
+  searchInput: {
     flex: 1,
-    backgroundColor: "#1E3A8A",
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 10,
-    borderRadius: 8,
-    gap: 6,
+    fontFamily: SANS,
+    fontSize: 14,
+    color: PROGRAM_TOKENS.ink,
+    paddingVertical: 0,
+    fontStyle: "normal",
   },
-  viewParticipantsText: {
-    color: "#FFFFFF",
+  chipsRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 14,
+  },
+  filterChip: {
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: PROGRAM_TOKENS.surface,
+    borderWidth: 1,
+    borderColor: PROGRAM_TOKENS.border,
+  },
+  filterChipActive: {
+    backgroundColor: PROGRAM_TOKENS.accentDeep,
+    borderColor: PROGRAM_TOKENS.accentDeep,
+  },
+  filterChipText: {
+    fontFamily: SANS_MEDIUM,
     fontSize: 13,
     fontWeight: "600",
+    color: PROGRAM_TOKENS.inkMuted,
+    fontStyle: "normal",
   },
-  iconActionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: "#F1F5F9",
-    justifyContent: "center",
-    alignItems: "center",
+  filterChipTextActive: {
+    color: "#FFFFFF",
   },
 
-  // Full Screen Participants Modal
-  fullModalContainer: {
+  // List / Grid
+  listStack: {
+    gap: 12,
+  },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+  },
+
+  // Empty State
+  empty: {
+    alignItems: "center",
+    paddingVertical: 40,
+    paddingHorizontal: 24,
+    backgroundColor: PROGRAM_TOKENS.surface,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: PROGRAM_TOKENS.border,
+  },
+  emptyCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: PROGRAM_TOKENS.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyTitle: {
+    fontFamily: SANS,
+    fontSize: 16,
+    fontWeight: "700",
+    color: PROGRAM_TOKENS.ink,
+    marginTop: 12,
+  },
+  emptyText: {
+    fontFamily: SANS,
+    fontSize: 13,
+    color: PROGRAM_TOKENS.inkMuted,
+    textAlign: "center",
+    marginTop: 4,
+    marginBottom: 16,
+    maxWidth: 300,
+    lineHeight: 19,
+  },
+  newBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: PROGRAM_TOKENS.accentDeep,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  newBtnText: {
+    fontFamily: SANS_MEDIUM,
+    color: "#FFFFFF",
+    fontSize: 13.5,
+    fontWeight: "600",
+  },
+
+  // Shared Modal Chrome
+  fullModal: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: PROGRAM_TOKENS.bg,
   },
   modalHeader: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: "#FFFFFF",
+    paddingVertical: 12,
+    backgroundColor: PROGRAM_TOKENS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: "#E2E8F0",
+    borderBottomColor: PROGRAM_TOKENS.border,
   },
-  closeBtn: {
-    padding: 6,
-    marginRight: 8,
+  modalCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: PROGRAM_TOKENS.surfaceAlt,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  headerTitleGroup: {
-    flex: 1,
-  },
-  modalHeaderTitle: {
+  modalTitle: {
+    fontFamily: SANS,
     fontSize: 16,
     fontWeight: "700",
-    color: "#0F172A",
+    color: PROGRAM_TOKENS.ink,
   },
-  modalHeaderSub: {
+  modalSubtitle: {
+    fontFamily: SANS,
     fontSize: 12,
-    color: "#64748B",
+    color: PROGRAM_TOKENS.inkMuted,
   },
-  participantsList: {
+  modalScrollContent: {
     padding: 16,
-  },
-  emptyCard: {
-    backgroundColor: "#FFFFFF",
-    padding: 32,
-    borderRadius: 12,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginTop: 20,
-  },
-
-  // Participant Card & Accordion
-  participantCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginBottom: 12,
-  },
-  participantHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
   },
-  clientMainInfo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  participantName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  statusTag: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "#D97706",
-    backgroundColor: "#FEF3C7",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  statusTagAttended: {
-    color: "#15803D",
-    backgroundColor: "#DCFCE7",
-  },
-  participantDetails: {
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-    gap: 6,
-  },
-  detailRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  detailText: {
-    fontSize: 13,
-    color: "#475569",
-  },
-  participantActions: {
-    flexDirection: "row",
-    gap: 8,
-    marginTop: 12,
-  },
-  partActionBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 4,
-  },
-  participatedBtn: {
-    backgroundColor: "#DCFCE7",
-  },
-  participatedBtnText: {
-    color: "#15803D",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  removeBtn: {
-    backgroundColor: "#FEE2E2",
-  },
-  removeBtnText: {
-    color: "#B91C1C",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  disabledBtn: {
-    backgroundColor: "#F1F5F9",
-  },
-  disabledBtnText: {
-    color: "#94A3B8",
-  },
-
-  // Create/Edit Program Modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.5)",
-    justifyContent: "center",
-    paddingHorizontal: 20,
-  },
-  formModalCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 20,
-    maxHeight: "90%",
-  },
-  formModalTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0F172A",
-    marginBottom: 16,
-  },
-  formScroll: {
-    flexGrow: 0,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#334155",
-    marginBottom: 6,
-  },
-  formInput: {
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: "#0F172A",
-    backgroundColor: "#F8FAFC",
-    marginBottom: 12,
-  },
-  lastInput: {
-    marginBottom: 0,
-  },
-  textArea: {
-    height: 80,
-    textAlignVertical: "top",
-  },
-
-  // Date & time
-  dateButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: "#F8FAFC",
-    marginBottom: 12,
-  },
-  dateButtonText: {
-    fontSize: 14,
-    color: "#0F172A",
-  },
-  iosPickerRow: {
-    alignItems: "flex-start",
-    marginBottom: 12,
-  },
-
-  // Option chips (location type, free/paid)
-  optionRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 12,
-  },
-  optionChip: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: "#F1F5F9",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-  optionChipActive: {
-    backgroundColor: "#16A34A",
-    borderColor: "#16A34A",
-  },
-  optionChipText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#64748B",
-  },
-  optionChipTextActive: {
-    color: "#FFFFFF",
-  },
-
-  // Amount
-  amountRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    overflow: "hidden",
-    backgroundColor: "#F8FAFC",
-    marginBottom: 12,
-  },
-  currencyBadge: {
-    backgroundColor: "#E2E8F0",
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRightWidth: 1,
-    borderRightColor: "#CBD5E1",
-  },
-  currencyText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#1E3A8A",
-  },
-  amountInput: {
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: "#0F172A",
-  },
-
-  // Poster
-  posterPicker: {
-    height: 110,
-    borderWidth: 1.5,
-    borderStyle: "dashed",
-    borderColor: "#CBD5E1",
-    borderRadius: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#F8FAFC",
-    marginBottom: 12,
-    gap: 4,
-  },
-  posterPickerText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#64748B",
-  },
-  posterHint: {
-    fontSize: 11,
-    color: "#94A3B8",
-  },
-  posterPreviewWrap: {
-    position: "relative",
-    marginBottom: 12,
-  },
-  posterPreview: {
+  modalMaxWidth: {
     width: "100%",
-    height: 170,
-    borderRadius: 10,
-    backgroundColor: "#E2E8F0",
-  },
-  posterActions: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    flexDirection: "row",
-    gap: 8,
-  },
-  posterActionBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(15, 23, 42, 0.75)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  // Moderators
-  moderatorCard: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 12,
-  },
-  moderatorTitle: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#1E3A8A",
-    marginBottom: 8,
-  },
-
-  // Footer buttons
-  modalActions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 10,
-    marginTop: 12,
-  },
-  cancelBtn: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-  },
-  cancelBtnText: {
-    color: "#64748B",
-    fontWeight: "600",
-  },
-  saveBtn: {
-    backgroundColor: "#16A34A",
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    minWidth: 110,
-    alignItems: "center",
-  },
-  saveBtnDisabled: {
-    opacity: 0.6,
-  },
-  saveBtnText: {
-    color: "#FFFFFF",
-    fontWeight: "700",
+    maxWidth: 640,
+    gap: 12,
   },
 });
