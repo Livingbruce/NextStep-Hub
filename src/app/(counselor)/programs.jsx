@@ -1,5 +1,6 @@
 import { decode } from "base64-arraybuffer";
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -15,6 +16,7 @@ import { supabase } from "../../../libs/supabase";
 
 import useJoinSession from "../../components/call/useJoinSession";
 import CreateResourceCard from "../../components/counselor/programs/CreateResourceCard";
+import CreateResourcePromptModal from "../../components/counselor/programs/CreateResourcePromptModal";
 import LibrarySection from "../../components/counselor/programs/LibrarySection";
 import ParticipantsModal from "../../components/counselor/programs/ParticipantsModal";
 import ProgramFormModal from "../../components/counselor/programs/ProgramFormModal";
@@ -32,6 +34,7 @@ import {
 } from "../../styles/(counselor)/programs";
 
 const GAP = 14;
+const VIDEO_UPLOAD_ROUTE = "/(counselor)/resources/video/videoUpload";
 
 const mapProgram = (row) => ({
   id: row.id,
@@ -77,6 +80,7 @@ const mapProgram = (row) => ({
 });
 
 export default function Programs() {
+  const router = useRouter();
   const { width } = useWindowDimensions();
   const isWide = width >= 820;
   const itemWidth = isWide ? "49%" : "100%";
@@ -94,6 +98,7 @@ export default function Programs() {
   const [quickFilter, setQuickFilter] = useState(null);
   const [search, setSearch] = useState("");
 
+  const [resourcePromptOpen, setResourcePromptOpen] = useState(false);
   const [participantsId, setParticipantsId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -265,6 +270,14 @@ export default function Programs() {
   const openEdit = useCallback((program) => {
     setEditing(program);
     setFormOpen(true);
+  }, []);
+
+  const goToVideoUpload = useCallback(() => {
+    router.push(VIDEO_UPLOAD_ROUTE);
+  }, [router]);
+
+  const comingSoon = useCallback((label) => {
+    Alert.alert("Coming soon", `${label} upload will be available soon.`);
   }, []);
 
   const start = useCallback(
@@ -563,12 +576,15 @@ export default function Programs() {
             views={stats.views}
           />
 
-          <CreateResourceCard onPress={openCreate} />
+          <CreateResourceCard onPress={() => setResourcePromptOpen(true)} />
 
           <QuickTilesRow
             activeKey={quickFilter}
             onSelect={setQuickFilter}
             onOpenEvents={openCreate}
+            onOpenVideo={goToVideoUpload}
+            onOpenAudio={() => comingSoon("Audio")}
+            onOpenBooks={() => comingSoon("Books")}
           />
 
           <LibrarySection
@@ -603,6 +619,15 @@ export default function Programs() {
           />
         </View>
       </ScrollView>
+
+      <CreateResourcePromptModal
+        visible={resourcePromptOpen}
+        onClose={() => setResourcePromptOpen(false)}
+        onSelectEvent={openCreate}
+        onSelectVideo={goToVideoUpload}
+        onSelectAudio={() => comingSoon("Audio")}
+        onSelectBooks={() => comingSoon("Books")}
+      />
 
       <ParticipantsModal
         program={selected}

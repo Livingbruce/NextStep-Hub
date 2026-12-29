@@ -13,7 +13,14 @@ const QUICK_TILES = [
   { key: "events", label: "Events", icon: "calendar" },
 ];
 
-export default function QuickTilesRow({ activeKey, onSelect, onOpenEvents }) {
+export default function QuickTilesRow({
+  activeKey,
+  onSelect,
+  onOpenEvents,
+  onOpenVideo,
+  onOpenAudio,
+  onOpenBooks,
+}) {
   const { width } = useWindowDimensions();
   const isLarge = width >= 900;
 
@@ -22,13 +29,26 @@ export default function QuickTilesRow({ activeKey, onSelect, onOpenEvents }) {
       onOpenEvents?.();
       return;
     }
+    if (key === "video") {
+      onOpenVideo?.();
+      return;
+    }
+    if (key === "audio") {
+      onOpenAudio?.();
+      return;
+    }
+    if (key === "books") {
+      onOpenBooks?.();
+      return;
+    }
     onSelect?.(activeKey === key ? null : key);
   };
 
   return (
     <View style={[cp.quickRow, isLarge && { maxWidth: 880 }]}>
       {QUICK_TILES.map((item) => {
-        const active = item.key !== "events" && activeKey === item.key;
+        const active =
+          !["events", "video"].includes(item.key) && activeKey === item.key;
         return (
           <PressableScale
             key={item.key}

@@ -62,6 +62,10 @@ export default function CounselorLayout() {
         name="notifications"
         options={{ href: null, tabBarStyle: { display: "none" } }}
       />
+      <Tabs.Screen
+        name="resources/video/videoUpload"
+        options={{ href: null, tabBarStyle: { display: "none" } }}
+      />
     </Tabs>
   );
 }
