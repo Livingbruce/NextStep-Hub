@@ -24,8 +24,20 @@ export default function Step2SingleUpload({
   const [thumbModalOpen, setThumbModalOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
 
-  const uploadedMb = ((videoFile.sizeMb || 0) * progress) / 100;
-  const remainingSec = Math.max(0, Math.round(((100 - progress) / 100) * 60));
+  const totalMb = Number(videoFile?.sizeMb || 0);
+  const uploadedMb = (totalMb * progress) / 100;
+  const remainingSec = videoFile
+    ? Math.max(0, Math.round(((100 - progress) / 100) * 60))
+    : 0;
+
+  const triggerPickVideo = () => {
+    setUploading(false);
+    pickVideoDocument((asset) => {
+      setVideoFile(asset);
+      setProgress(0);
+      setUploading(true);
+    });
+  };
 
   return (
     <>
@@ -33,43 +45,50 @@ export default function Step2SingleUpload({
 
       <View style={s.uploadCard}>
         <View style={s.ringOuter}>
-          <Text style={s.ringPercent}>{progress}%</Text>
+          <Text style={s.ringPercent}>{videoFile ? `${progress}%` : "0%"}</Text>
         </View>
-        <Text style={s.uploadTitle}>
-          {uploading ? "Uploading" : "Upload complete"}
-        </Text>
-        <Text style={s.uploadFile}>&apos;{videoFile.name}&apos;</Text>
-        <Text style={s.uploadMeta}>
-          {uploadedMb.toFixed(1)} MB of {videoFile.sizeMb} MB · ~{remainingSec}s
-          remaining
-        </Text>
-        {videoFile.edits && (
-          <Text style={s.uploadMeta}>
-            Edited: {videoFile.edits.trimStartSec}s–{videoFile.edits.trimEndSec}
-            s · {videoFile.edits.filter}
-            {videoFile.edits.muted ? " · muted" : ""}
-          </Text>
-        )}
 
-        <View style={{ flexDirection: "row", gap: 16, marginTop: 4 }}>
-          <Pressable onPress={() => setEditorOpen(true)}>
-            <Text style={s.secondaryLink}>Edit video</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setUploading(false);
-              pickVideoDocument((asset) => {
-                setVideoFile(asset);
-                setProgress(0);
-                setUploading(true);
-              });
-            }}
-          >
-            <Text style={s.cancelLink}>
-              {uploading ? "Cancel / Replace file" : "Replace video file"}
+        {videoFile ? (
+          <>
+            <Text style={s.uploadTitle}>
+              {uploading ? "Uploading" : "Upload complete"}
             </Text>
-          </Pressable>
-        </View>
+            <Text style={s.uploadFile}>&apos;{videoFile.name}&apos;</Text>
+            <Text style={s.uploadMeta}>
+              {uploadedMb.toFixed(1)} MB of {totalMb.toFixed(1)} MB · ~
+              {remainingSec}s remaining
+            </Text>
+            {videoFile.edits && (
+              <Text style={s.uploadMeta}>
+                Edited: {videoFile.edits.trimStartSec}s–
+                {videoFile.edits.trimEndSec}s · {videoFile.edits.filter}
+                {videoFile.edits.muted ? " · muted" : ""}
+              </Text>
+            )}
+
+            <View style={{ flexDirection: "row", gap: 16, marginTop: 4 }}>
+              <Pressable onPress={() => setEditorOpen(true)}>
+                <Text style={s.secondaryLink}>Edit video</Text>
+              </Pressable>
+              <Pressable onPress={triggerPickVideo}>
+                <Text style={s.cancelLink}>
+                  {uploading ? "Cancel / Replace file" : "Replace video file"}
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={s.uploadTitle}>No video selected</Text>
+            <Text style={s.uploadMeta}>
+              0.0 MB of 0.0 MB · Choose an .mp4 or video file to begin
+            </Text>
+            <Pressable style={s.filePickBtn} onPress={triggerPickVideo}>
+              <Ionicons name="cloud-upload-outline" size={18} color="#162420" />
+              <Text style={s.filePickText}>Upload Video File</Text>
+            </Pressable>
+          </>
+        )}
       </View>
 
       <View style={s.thumbPreviewRow}>

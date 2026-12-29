@@ -30,14 +30,9 @@ export default function CounselorVideoUploadScreen() {
   const [price, setPrice] = useState("");
   const [thumbnail, setThumbnail] = useState(null);
 
-  const [videoFile, setVideoFile] = useState({
-    name: "healing_burnout_masterclass.mp4",
-    sizeMb: 290.4,
-    uri: null,
-    edits: null,
-  });
-  const [progress, setProgress] = useState(74);
-  const [uploading, setUploading] = useState(true);
+  const [videoFile, setVideoFile] = useState(null);
+  const [progress, setProgress] = useState(0);
+  const [uploading, setUploading] = useState(false);
   const [audience, setAudience] = useState("public");
 
   const [episodes, setEpisodes] = useState([
@@ -48,7 +43,7 @@ export default function CounselorVideoUploadScreen() {
   ]);
 
   useEffect(() => {
-    if (step !== 2 || format !== "single" || !uploading) return;
+    if (step !== 2 || format !== "single" || !uploading || !videoFile) return;
     const timer = setInterval(() => {
       setProgress((prev) => {
         if (prev >= 100) {
@@ -60,7 +55,7 @@ export default function CounselorVideoUploadScreen() {
       });
     }, 350);
     return () => clearInterval(timer);
-  }, [step, format, uploading]);
+  }, [step, format, uploading, videoFile]);
 
   const setEpisodeCount = (nextCount) => {
     const clamped = Math.max(1, Math.min(50, nextCount));
@@ -104,8 +99,12 @@ export default function CounselorVideoUploadScreen() {
       return;
     }
     if (format === "single") {
-      setUploading(true);
-      setProgress((p) => (p >= 100 ? 74 : p));
+      if (!videoFile) {
+        setUploading(false);
+        setProgress(0);
+      } else {
+        setUploading(progress < 100);
+      }
     }
     setStep(2);
   };
@@ -119,6 +118,10 @@ export default function CounselorVideoUploadScreen() {
   };
 
   const handlePublish = () => {
+    if (format === "single" && !videoFile) {
+      Alert.alert("No video selected", "Please upload a video file first.");
+      return;
+    }
     Alert.alert(
       "Ready to publish",
       format === "series"
@@ -242,8 +245,11 @@ export default function CounselorVideoUploadScreen() {
         {step === 2 && format === "single" && (
           <>
             <Pressable
-              style={[s.primaryBtn, uploading && s.primaryBtnDisabled]}
-              disabled={uploading}
+              style={[
+                s.primaryBtn,
+                (uploading || !videoFile) && s.primaryBtnDisabled,
+              ]}
+              disabled={uploading || !videoFile}
               onPress={handlePublish}
             >
               <Text style={s.primaryBtnText}>Publish Video</Text>

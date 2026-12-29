@@ -28,6 +28,13 @@ export default function Step3Preview({
           ? `Paid · KES ${Number(price || 0).toLocaleString()}`
           : "Free Resource"}
       </Text>
+      {format === "single" && (
+        <Text style={s.summaryLine}>
+          <Text style={s.summaryBold}>Video file: </Text>
+          {videoFile?.name || "No video selected"}
+          {videoFile?.sizeMb ? ` (${videoFile.sizeMb} MB)` : ""}
+        </Text>
+      )}
       {format === "single" && videoFile?.edits && (
         <Text style={s.summaryLine}>
           <Text style={s.summaryBold}>Video edits: </Text>
