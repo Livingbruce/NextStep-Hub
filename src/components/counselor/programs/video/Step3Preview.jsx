@@ -7,6 +7,7 @@ export default function Step3Preview({
   isPaid,
   price,
   episodes,
+  videoFile,
 }) {
   return (
     <View style={s.summaryCard}>
@@ -27,11 +28,22 @@ export default function Step3Preview({
           ? `Paid · KES ${Number(price || 0).toLocaleString()}`
           : "Free Resource"}
       </Text>
+      {format === "single" && videoFile?.edits && (
+        <Text style={s.summaryLine}>
+          <Text style={s.summaryBold}>Video edits: </Text>
+          {videoFile.edits.trimStartSec}s–{videoFile.edits.trimEndSec}s ·{" "}
+          {videoFile.edits.filter}
+          {videoFile.edits.muted ? " · muted" : ""}
+        </Text>
+      )}
       {format === "series" &&
         episodes.map((ep, i) => (
           <Text key={ep.id} style={s.summaryLine}>
             • Ep {i + 1}: {ep.title || "Untitled"} —{" "}
             {ep.videoFile?.name || "No video selected"}
+            {ep.videoFile?.edits
+              ? ` [edited ${ep.videoFile.edits.trimStartSec}s–${ep.videoFile.edits.trimEndSec}s]`
+              : ""}
             {ep.thumbnail?.name ? ` (${ep.thumbnail.name})` : ""}
           </Text>
         ))}

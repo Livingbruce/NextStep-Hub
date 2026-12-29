@@ -34,6 +34,7 @@ export default function CounselorVideoUploadScreen() {
     name: "healing_burnout_masterclass.mp4",
     sizeMb: 290.4,
     uri: null,
+    edits: null,
   });
   const [progress, setProgress] = useState(74);
   const [uploading, setUploading] = useState(true);
@@ -221,6 +222,7 @@ export default function CounselorVideoUploadScreen() {
               isPaid={isPaid}
               price={price}
               episodes={episodes}
+              videoFile={videoFile}
             />
           )}
         </View>

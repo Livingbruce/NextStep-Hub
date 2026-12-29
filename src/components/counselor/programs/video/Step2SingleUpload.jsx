@@ -1,7 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { videoUploadStyles as s } from "../../../../styles/(counselor)/video/videoUpload";
-import { pickThumbnailImage, pickVideoDocument } from "./mediaPickers";
+import { pickVideoDocument } from "./mediaPickers";
+import ThumbnailManagerModal from "./ThumpnailManagerModal";
+import VideoEditorModal from "./VideoEditorModal";
 
 export default function Step2SingleUpload({
   title,
@@ -18,6 +21,9 @@ export default function Step2SingleUpload({
   audience,
   setAudience,
 }) {
+  const [thumbModalOpen, setThumbModalOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+
   const uploadedMb = ((videoFile.sizeMb || 0) * progress) / 100;
   const remainingSec = Math.max(0, Math.round(((100 - progress) / 100) * 60));
 
@@ -37,20 +43,33 @@ export default function Step2SingleUpload({
           {uploadedMb.toFixed(1)} MB of {videoFile.sizeMb} MB · ~{remainingSec}s
           remaining
         </Text>
-        <Pressable
-          onPress={() => {
-            setUploading(false);
-            pickVideoDocument((asset) => {
-              setVideoFile(asset);
-              setProgress(0);
-              setUploading(true);
-            });
-          }}
-        >
-          <Text style={s.cancelLink}>
-            {uploading ? "Cancel / Replace file" : "Replace video file"}
+        {videoFile.edits && (
+          <Text style={s.uploadMeta}>
+            Edited: {videoFile.edits.trimStartSec}s–{videoFile.edits.trimEndSec}
+            s · {videoFile.edits.filter}
+            {videoFile.edits.muted ? " · muted" : ""}
           </Text>
-        </Pressable>
+        )}
+
+        <View style={{ flexDirection: "row", gap: 16, marginTop: 4 }}>
+          <Pressable onPress={() => setEditorOpen(true)}>
+            <Text style={s.secondaryLink}>Edit video</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setUploading(false);
+              pickVideoDocument((asset) => {
+                setVideoFile(asset);
+                setProgress(0);
+                setUploading(true);
+              });
+            }}
+          >
+            <Text style={s.cancelLink}>
+              {uploading ? "Cancel / Replace file" : "Replace video file"}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={s.thumbPreviewRow}>
@@ -72,7 +91,7 @@ export default function Step2SingleUpload({
             {thumbnail?.name || "Optional (none selected)"}
           </Text>
         </View>
-        <Pressable onPress={() => pickThumbnailImage(setThumbnail)}>
+        <Pressable onPress={() => setThumbModalOpen(true)}>
           <Ionicons name="pencil" size={18} color="#246B5A" />
         </Pressable>
       </View>
@@ -113,6 +132,21 @@ export default function Step2SingleUpload({
           })}
         </View>
       </View>
+
+      <ThumbnailManagerModal
+        visible={thumbModalOpen}
+        currentThumbnail={thumbnail}
+        title="Video Thumbnail"
+        onClose={() => setThumbModalOpen(false)}
+        onSaved={setThumbnail}
+      />
+
+      <VideoEditorModal
+        visible={editorOpen}
+        videoFile={videoFile}
+        onClose={() => setEditorOpen(false)}
+        onApply={setVideoFile}
+      />
     </>
   );
 }

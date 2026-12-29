@@ -1,7 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { videoUploadStyles as s } from "../../../../styles/(counselor)/video/videoUpload";
-import { pickThumbnailImage, pickVideoDocument } from "./mediaPickers";
+import { pickVideoDocument } from "./mediaPickers";
+import ThumbnailManagerModal from "./ThumpnailManagerModal";
+import VideoEditorModal from "./VideoEditorModal";
 
 export default function Step2SeriesEpisodes({
   title,
@@ -11,6 +14,12 @@ export default function Step2SeriesEpisodes({
   updateEpisode,
   removeEpisode,
 }) {
+  const [thumbEpisodeId, setThumbEpisodeId] = useState(null);
+  const [editEpisodeId, setEditEpisodeId] = useState(null);
+
+  const thumbEpisode = episodes.find((e) => e.id === thumbEpisodeId) || null;
+  const editEpisode = episodes.find((e) => e.id === editEpisodeId) || null;
+
   return (
     <>
       <View style={s.formatBanner}>
@@ -104,11 +113,7 @@ export default function Step2SeriesEpisodes({
 
               <Pressable
                 style={s.thumbDropBtn}
-                onPress={() =>
-                  pickThumbnailImage((img) =>
-                    updateEpisode(ep.id, { thumbnail: img }),
-                  )
-                }
+                onPress={() => setThumbEpisodeId(ep.id)}
               >
                 <Ionicons name="image-outline" size={17} color="#246B5A" />
                 <Text style={s.thumbDropText} numberOfLines={1}>
@@ -133,6 +138,20 @@ export default function Step2SeriesEpisodes({
                     : "Upload Video File (.mp4)"}
                 </Text>
               </Pressable>
+
+              {ep.videoFile && (
+                <Pressable
+                  style={s.filePickBtn}
+                  onPress={() => setEditEpisodeId(ep.id)}
+                >
+                  <Ionicons name="cut-outline" size={17} color="#246B5A" />
+                  <Text style={s.filePickText} numberOfLines={1}>
+                    {ep.videoFile.edits
+                      ? `Edited (${ep.videoFile.edits.trimStartSec}s–${ep.videoFile.edits.trimEndSec}s)`
+                      : "Edit Video (Trim / Filter / Caption)"}
+                  </Text>
+                </Pressable>
+              )}
             </>
           )}
         </View>
@@ -144,6 +163,29 @@ export default function Step2SeriesEpisodes({
       >
         <Text style={s.addEpisodeText}>+ Add Another Episode</Text>
       </Pressable>
+
+      <ThumbnailManagerModal
+        visible={!!thumbEpisode}
+        currentThumbnail={thumbEpisode?.thumbnail || null}
+        title="Episode Thumbnail"
+        onClose={() => setThumbEpisodeId(null)}
+        onSaved={(img) => {
+          if (thumbEpisodeId) {
+            updateEpisode(thumbEpisodeId, { thumbnail: img });
+          }
+        }}
+      />
+
+      <VideoEditorModal
+        visible={!!editEpisode}
+        videoFile={editEpisode?.videoFile || null}
+        onClose={() => setEditEpisodeId(null)}
+        onApply={(updatedFile) => {
+          if (editEpisodeId) {
+            updateEpisode(editEpisodeId, { videoFile: updatedFile });
+          }
+        }}
+      />
     </>
   );
 }

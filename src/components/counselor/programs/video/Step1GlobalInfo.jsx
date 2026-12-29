@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { videoUploadStyles as s } from "../../../../styles/(counselor)/video/videoUpload";
-import { pickThumbnailImage } from "./mediaPickers";
+import ThumbnailManagerModal from "./ThumpnailManagerModal";
 
 export default function Step1GlobalInfo({
   format,
@@ -17,6 +18,8 @@ export default function Step1GlobalInfo({
   thumbnail,
   setThumbnail,
 }) {
+  const [thumbModalOpen, setThumbModalOpen] = useState(false);
+
   return (
     <>
       <Text style={s.sectionLabel}>Video Format</Text>
@@ -146,7 +149,7 @@ export default function Step1GlobalInfo({
         <Text style={s.sectionLabel}>Thumbnail (Optional)</Text>
         <Pressable
           style={s.thumbDropBtn}
-          onPress={() => pickThumbnailImage(setThumbnail)}
+          onPress={() => setThumbModalOpen(true)}
         >
           <Ionicons name="image-outline" size={18} color="#246B5A" />
           <Text style={s.thumbDropText}>
@@ -154,7 +157,7 @@ export default function Step1GlobalInfo({
           </Text>
         </Pressable>
         <Text style={s.helperText}>
-          Recommended size 16:9 · PNG or JPG. Tap to select image.
+          Gallery or Files · Recommended 16:9 PNG or JPG.
         </Text>
 
         {thumbnail?.uri && (
@@ -166,14 +169,22 @@ export default function Step1GlobalInfo({
               </Text>
               <Pressable
                 style={s.changeImgBtn}
-                onPress={() => pickThumbnailImage(setThumbnail)}
+                onPress={() => setThumbModalOpen(true)}
               >
-                <Text style={s.changeImgText}>Change image</Text>
+                <Text style={s.changeImgText}>Change / Crop image</Text>
               </Pressable>
             </View>
           </View>
         )}
       </View>
+
+      <ThumbnailManagerModal
+        visible={thumbModalOpen}
+        currentThumbnail={thumbnail}
+        title="Video Thumbnail"
+        onClose={() => setThumbModalOpen(false)}
+        onSaved={setThumbnail}
+      />
     </>
   );
 }
