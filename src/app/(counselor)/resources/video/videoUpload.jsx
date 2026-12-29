@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Step1GlobalInfo from "../../../../components/counselor/programs/video/Step1GlobalInfo";
 import Step2SeriesEpisodes from "../../../../components/counselor/programs/video/Step2SeriesEpisodes";
 import Step2SingleUpload from "../../../../components/counselor/programs/video/Step2SingleUpload";
 import Step3Preview from "../../../../components/counselor/programs/video/Step3Preview";
+import { publishVideoToSupabase } from "../../../../services/videoUploadService";
 import { videoUploadStyles as s } from "../../../../styles/(counselor)/video/videoUpload";
 
 const makeEpisode = (index) => ({
@@ -33,6 +34,7 @@ export default function CounselorVideoUploadScreen() {
   const [videoFile, setVideoFile] = useState(null);
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [audience, setAudience] = useState("public");
 
   const [episodes, setEpisodes] = useState([
@@ -41,21 +43,6 @@ export default function CounselorVideoUploadScreen() {
     makeEpisode(2),
     makeEpisode(3),
   ]);
-
-  useEffect(() => {
-    if (step !== 2 || format !== "single" || !uploading || !videoFile) return;
-    const timer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
-          setUploading(false);
-          clearInterval(timer);
-          return 100;
-        }
-        return Math.min(100, prev + 2);
-      });
-    }, 350);
-    return () => clearInterval(timer);
-  }, [step, format, uploading, videoFile]);
 
   const setEpisodeCount = (nextCount) => {
     const clamped = Math.max(1, Math.min(50, nextCount));
@@ -117,18 +104,54 @@ export default function CounselorVideoUploadScreen() {
     setStep(3);
   };
 
-  const handlePublish = () => {
-    if (format === "single" && !videoFile) {
-      Alert.alert("No video selected", "Please upload a video file first.");
+  const handlePublish = async () => {
+    if (publishing) return;
+
+    if (format === "single" && !videoFile?.uri) {
+      Alert.alert(
+        "No video selected",
+        "Please upload a video file from your device first.",
+      );
       return;
     }
-    Alert.alert(
-      "Ready to publish",
-      format === "series"
-        ? `Series "${title.trim()}" (${episodes.length} episodes) queued.`
-        : `Video "${title.trim()}" queued for ${audience === "public" ? "all clients" : "registered clients"}.`,
-      [{ text: "OK", onPress: () => router.back() }],
-    );
+
+    if (format === "series") {
+      Alert.alert(
+        "Series upload next",
+        "Series publishing to video_episodes can be wired next; single-video upload is active.",
+      );
+      return;
+    }
+
+    try {
+      setPublishing(true);
+      setUploading(true);
+      setProgress(0);
+
+      const saved = await publishVideoToSupabase({
+        format,
+        title,
+        description,
+        isPaid,
+        price,
+        audience,
+        thumbnail,
+        videoFile,
+        onProgress: (pct) => setProgress(pct),
+      });
+
+      setUploading(false);
+      Alert.alert(
+        "Published",
+        `"${saved.title}" uploaded and saved to Supabase.`,
+        [{ text: "OK", onPress: () => router.back() }],
+      );
+    } catch (err) {
+      setUploading(false);
+      Alert.alert("Upload failed", err?.message || "Could not upload video.");
+    } finally {
+      setPublishing(false);
+    }
   };
 
   const stepLabel =
@@ -141,12 +164,15 @@ export default function CounselorVideoUploadScreen() {
         : "Step 3 of 3 · Preview";
 
   const progressWidth = step === 1 ? "34%" : step === 2 ? "68%" : "100%";
+  const isPublishDisabled =
+    publishing || (format === "single" && !videoFile?.uri);
 
   return (
     <SafeAreaView style={s.safe} edges={["top"]}>
       <View style={s.header}>
         <Pressable
           style={s.backBtn}
+          disabled={publishing}
           onPress={() => (step > 1 ? setStep(step - 1) : router.back())}
         >
           <Ionicons name="arrow-back" size={22} color="#162420" />
@@ -245,16 +271,15 @@ export default function CounselorVideoUploadScreen() {
         {step === 2 && format === "single" && (
           <>
             <Pressable
-              style={[
-                s.primaryBtn,
-                (uploading || !videoFile) && s.primaryBtnDisabled,
-              ]}
-              disabled={uploading || !videoFile}
+              style={[s.primaryBtn, isPublishDisabled && s.primaryBtnDisabled]}
+              disabled={isPublishDisabled}
               onPress={handlePublish}
             >
-              <Text style={s.primaryBtnText}>Publish Video</Text>
+              <Text style={s.primaryBtnText}>
+                {publishing ? `Uploading (${progress}%)...` : "Publish Video"}
+              </Text>
             </Pressable>
-            <Pressable onPress={() => setStep(3)}>
+            <Pressable disabled={publishing} onPress={() => setStep(3)}>
               <Text style={s.secondaryLink}>Continue to Preview →</Text>
             </Pressable>
           </>
@@ -267,8 +292,14 @@ export default function CounselorVideoUploadScreen() {
         )}
 
         {step === 3 && (
-          <Pressable style={s.primaryBtn} onPress={handlePublish}>
-            <Text style={s.primaryBtnText}>Publish Now</Text>
+          <Pressable
+            style={[s.primaryBtn, isPublishDisabled && s.primaryBtnDisabled]}
+            disabled={isPublishDisabled}
+            onPress={handlePublish}
+          >
+            <Text style={s.primaryBtnText}>
+              {publishing ? `Uploading (${progress}%)...` : "Publish Now"}
+            </Text>
           </Pressable>
         )}
       </View>
