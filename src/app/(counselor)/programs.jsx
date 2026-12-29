@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Linking,
   RefreshControl,
   ScrollView,
   useWindowDimensions,
@@ -35,6 +36,8 @@ import {
 
 const GAP = 14;
 const VIDEO_UPLOAD_ROUTE = "/(counselor)/resources/video/videoUpload";
+const VIDEO_BUCKET = "program-videos";
+const THUMBNAIL_BUCKET = "programs-thumpnails";
 
 const mapProgram = (row) => ({
   id: row.id,
@@ -90,6 +93,7 @@ export default function Programs() {
   const userId = user?.id;
 
   const [programs, setPrograms] = useState([]);
+  const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -128,25 +132,40 @@ export default function Programs() {
     if (error) throw error;
 
     let invigilatingIds = [];
-    if (userId) {
-      const { data: inv, error: invError } = await supabase
-        .from("program_participants")
-        .select("program_id")
-        .eq("client_id", userId)
-        .eq("role", "invigilator");
+    let counselorVideos = [];
 
-      if (invError) throw invError;
-      invigilatingIds = (inv || []).map((r) => r.program_id);
+    if (userId) {
+      const [invRes, vidRes] = await Promise.all([
+        supabase
+          .from("program_participants")
+          .select("program_id")
+          .eq("client_id", userId)
+          .eq("role", "invigilator"),
+        supabase
+          .from("videos")
+          .select("*")
+          .eq("counselor_id", userId)
+          .order("published_at", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false }),
+      ]);
+
+      if (invRes.error) throw invRes.error;
+      if (vidRes.error) throw vidRes.error;
+
+      invigilatingIds = (invRes.data || []).map((r) => r.program_id);
+      counselorVideos = vidRes.data || [];
     }
 
     return {
       programs: (data || []).map(mapProgram),
+      videos: counselorVideos,
       invigilating: new Set(invigilatingIds),
     };
   }, [userId]);
 
   const applyProgramsResult = useCallback((result) => {
     setPrograms(result.programs);
+    setVideos(result.videos || []);
     setInvigilating(result.invigilating);
   }, []);
 
@@ -204,6 +223,26 @@ export default function Programs() {
     return () => supabase.removeChannel(ch);
   }, []);
 
+  useEffect(() => {
+    if (!userId) return;
+    const ch = supabase
+      .channel(`cp-videos-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "videos",
+          filter: `counselor_id=eq.${userId}`,
+        },
+        () => {
+          refreshPrograms();
+        },
+      )
+      .subscribe();
+    return () => supabase.removeChannel(ch);
+  }, [userId, refreshPrograms]);
+
   const onRefresh = () => {
     setRefreshing(true);
     refreshPrograms();
@@ -215,15 +254,48 @@ export default function Programs() {
     [programs, invigilating, userId],
   );
 
+  const filteredVideos = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return videos.filter((v) => {
+      const status = String(v.status || "published").toLowerCase();
+      if (statusFilter === "published" && status !== "published") return false;
+      if (statusFilter === "drafts" && status !== "draft") return false;
+
+      if (quickFilter && quickFilter !== "video") return false;
+
+      if (!q) return true;
+      return (
+        v.title?.toLowerCase().includes(q) ||
+        v.description?.toLowerCase().includes(q)
+      );
+    });
+  }, [videos, statusFilter, quickFilter, search]);
+
   const stats = useMemo(() => {
-    const published = mine.filter((p) => p.status === "Available").length;
-    const drafts = mine.filter((p) => p.status === "Past").length;
-    const views = mine.reduce(
+    const publishedPrograms = mine.filter(
+      (p) => p.status === "Available",
+    ).length;
+    const draftPrograms = mine.filter((p) => p.status === "Past").length;
+    const publishedVideos = videos.filter(
+      (v) => String(v.status || "published").toLowerCase() === "published",
+    ).length;
+    const draftVideos = videos.filter(
+      (v) => String(v.status || "").toLowerCase() === "draft",
+    ).length;
+    const programViews = mine.reduce(
       (sum, p) => sum + (p.participants?.length || 0),
       0,
     );
-    return { published, drafts, views };
-  }, [mine]);
+    const videoViews = videos.reduce(
+      (sum, v) => sum + Number(v.views_count ?? v.views ?? 0),
+      0,
+    );
+    return {
+      published: publishedPrograms + publishedVideos,
+      drafts: draftPrograms + draftVideos,
+      views: programViews + videoViews,
+    };
+  }, [mine, videos]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -234,8 +306,9 @@ export default function Programs() {
         if (statusFilter === "drafts" && p.status !== "Past") return false;
 
         if (quickFilter === "video") {
-          if (p.locationType !== "in_app_video") return false;
-        } else if (quickFilter === "audio") {
+          return false;
+        }
+        if (quickFilter === "audio") {
           if (p.locationType !== "in_app_audio") return false;
         } else if (quickFilter === "books") {
           if (!p.category?.toLowerCase().includes("book")) return false;
@@ -278,6 +351,101 @@ export default function Programs() {
 
   const comingSoon = useCallback((label) => {
     Alert.alert("Coming soon", `${label} upload will be available soon.`);
+  }, []);
+
+  const handlePlayVideo = useCallback(async (video) => {
+    try {
+      let playUrl = video?.video_url;
+      if (video?.video_path) {
+        const { data, error } = await supabase.storage
+          .from(VIDEO_BUCKET)
+          .createSignedUrl(video.video_path, 60 * 60);
+        if (!error && data?.signedUrl) {
+          playUrl = data.signedUrl;
+        }
+      }
+      if (!playUrl) {
+        Alert.alert("Unavailable", "No video stream URL is available yet.");
+        return;
+      }
+      await Linking.openURL(playUrl);
+    } catch (error) {
+      Alert.alert("Playback error", error?.message || "Could not open video.");
+    }
+  }, []);
+
+  const handleToggleVideoStatus = useCallback(async (video) => {
+    const nextStatus = video?.status === "published" ? "draft" : "published";
+    try {
+      const { error } = await supabase
+        .from("videos")
+        .update({
+          status: nextStatus,
+          published_at:
+            nextStatus === "published"
+              ? video.published_at || new Date().toISOString()
+              : video.published_at,
+        })
+        .eq("id", video.id);
+      if (error) throw error;
+      setVideos((prev) =>
+        prev.map((v) => (v.id === video.id ? { ...v, status: nextStatus } : v)),
+      );
+      buzz(Haptics.NotificationFeedbackType.Success);
+    } catch (error) {
+      Alert.alert(
+        "Update failed",
+        error?.message || "Could not update video status.",
+      );
+    }
+  }, []);
+
+  const handleDeleteVideo = useCallback((video) => {
+    Alert.alert(
+      "Delete video",
+      `Delete "${video.title || "Untitled Video"}" and its files?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const { error } = await supabase
+                .from("videos")
+                .delete()
+                .eq("id", video.id);
+              if (error) throw error;
+
+              const cleanup = [];
+              if (video.video_path) {
+                cleanup.push(
+                  supabase.storage
+                    .from(VIDEO_BUCKET)
+                    .remove([video.video_path]),
+                );
+              }
+              if (video.thumbnail_path) {
+                cleanup.push(
+                  supabase.storage
+                    .from(THUMBNAIL_BUCKET)
+                    .remove([video.thumbnail_path]),
+                );
+              }
+              await Promise.allSettled(cleanup);
+
+              setVideos((prev) => prev.filter((v) => v.id !== video.id));
+              buzz(Haptics.NotificationFeedbackType.Success);
+            } catch (error) {
+              Alert.alert(
+                "Delete failed",
+                error?.message || "Please try again.",
+              );
+            }
+          },
+        },
+      ],
+    );
   }, []);
 
   const start = useCallback(
@@ -602,6 +770,8 @@ export default function Programs() {
           <ProgramsListSection
             loading={loading}
             programs={filteredRows}
+            videos={filteredVideos}
+            typeFilter={quickFilter === "video" ? "videos" : "all"}
             userId={userId}
             invigilating={invigilating}
             isWide={isWide}
@@ -616,6 +786,9 @@ export default function Programs() {
             onViewParticipants={setParticipantsId}
             onGoLive={start}
             onJoin={start}
+            onPlayVideo={handlePlayVideo}
+            onDeleteVideo={handleDeleteVideo}
+            onToggleVideoStatus={handleToggleVideoStatus}
           />
         </View>
       </ScrollView>
